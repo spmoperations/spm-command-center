@@ -9,7 +9,7 @@ import { isoDay, pad } from "@/core/dates";
 import { jobById } from "@/core/jobs";
 import { PROVIDER_NAME } from "@/core/providers";
 import type { AssignWhere } from "@/core/delegation";
-import type { AddedPicture, AppState, ChatLine, Conversation, ConversationChange, EodItem, JobId, Mode, Person, Priority, Provider, RepeatingTask, RepeatInput, Rule, Stamps, StateAnswer, Suggestion, Task, TaskLine, TicketInput } from "@/core/types";
+import type { AddedPicture, AppState, ChatLine, Conversation, ConversationChange, EodItem, EodReport, JobId, Mode, Person, Priority, Provider, RepeatingTask, RepeatInput, Rule, Stamps, StateAnswer, Suggestion, Task, TaskLine, TicketInput } from "@/core/types";
 import type { RejectReason } from "@/core/config";
 
 export interface UiState {
@@ -503,6 +503,10 @@ const inReport = (reportId: string, taskId: string, patch: Partial<EodItem>) => 
   ...s,
   eod: { ...s.eod, reports: s.eod.reports.map((r) => (r.id === reportId ? { ...r, items: r.items.map((i) => (i.taskId === taskId ? { ...i, ...patch } : i)) } : r)) },
 });
+/** Everyone's reports of a day older than the board keeps (two weeks). */
+export async function reportsOn(day: string): Promise<EodReport[]> {
+  return (await request<{ reports: EodReport[] }>(`/api/eod?day=${encodeURIComponent(day)}`)).reports;
+}
 export const checkReportItem = (reportId: string, taskId: string, checked = true) =>
   act("checkReportItem", [reportId, taskId, checked], checked ? "Checked" : "Check taken back", inReport(reportId, taskId, { outcome: checked ? "checked" : null, outcomeNote: null }));
 export const sendBackReportItem = (reportId: string, taskId: string, why: string) =>

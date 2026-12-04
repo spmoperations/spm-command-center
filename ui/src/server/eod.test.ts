@@ -4,8 +4,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { POST as login } from "@/app/api/login/route";
 import type { EodInput, TicketInput } from "@/core/types";
 import type { Db } from "./db";
-import { memberSendsReport } from "./eod";
-import { sendMyReport } from "./my-tasks";
+import { boardReportsOn, memberSendsReport } from "./eod";
+import { myReportOn, sendMyReport } from "./my-tasks";
 import { applyAction, loadState, OWNER_ID } from "./repo";
 import { clearFailures, SESSION_COOKIE } from "./session";
 import { NOW, reset, routesUse, seed, testDb } from "./testing";
@@ -149,5 +149,30 @@ describe("end-of-day reports", () => {
     const page = await res.json();
     expect(page.reports).toHaveLength(1);
     expect(page.reports[0]).toMatchObject({ day: today, items: [{ taskId: reel, proof: ["https://drive.google.com/file/d/1"] }] });
+  });
+
+  it("reads any day, past the two weeks the board keeps: the board everyone's, a person only their own", async () => {
+    const boardDay = (request: Request) => boardReportsOn(request, db);
+    const signIn = (email: string, password: string) =>
+      login(new Request(`${SITE}/api/login`, { method: "POST", headers: { host: "127.0.0.1:3100", origin: SITE, "content-type": "application/json", "x-forwarded-for": "10.3.3.3" }, body: JSON.stringify({ email, password }) }));
+    const cookieOf = (res: Response) => new RegExp(`${SESSION_COOKIE}=[^;]*`).exec(res.headers.getSetCookie().find((c) => c.startsWith(`${SESSION_COOKIE}=`)) ?? "")?.[0] ?? "";
+    const get = (path: string, cookie: string) => new Request(`${SITE}${path}`, { headers: { host: "127.0.0.1:3100", cookie, "sec-fetch-site": "same-origin" } });
+    // A report from a month ago, older than the board keeps, and one on DAY.
+    const reel = await idOf("Cut the Harbor reel");
+    await db.run("insert into eod_reports (id, owner_id, member_id, day, answers, sent_at, updated_at) values ('r_old', $1, 'u_luis', '2026-09-08', '{\"done\": \"Old work\"}', $2, $2)", [OWNER_ID, NOW - 30 * 86_400_000]);
+    await sends({ items: [{ taskId: reel, proof: ["https://docs.google.com/a"], note: "" }] });
+
+    const owner = cookieOf(await signIn("jeremy@example.com", "the owner's password"));
+    const old = await (await boardDay(get("/api/eod?day=2026-09-08", owner))).json();
+    expect(old).toMatchObject({ day: "2026-09-08", reports: [{ id: "r_old", name: "Luis Ramos", answers: { done: "Old work" } }] });
+    expect((await (await boardDay(get(`/api/eod?day=${DAY}`, owner))).json()).reports.map((r: { day: string }) => r.day)).toEqual([DAY]);
+    expect((await boardDay(get("/api/eod?day=last week", owner))).status).toBe(400);
+    expect((await boardDay(get("/api/eod?day=2026-09-08", ""))).status).toBe(401);
+
+    const luis = cookieOf(await signIn(LUIS.email, LUIS.password));
+    expect(await (await myReportOn(get("/api/my-tasks/eod?day=2026-09-08", luis), db)).json()).toMatchObject({ day: "2026-09-08", report: { id: "r_old" } });
+    expect(await (await myReportOn(get("/api/my-tasks/eod?day=2026-09-01", luis), db)).json()).toEqual({ day: "2026-09-01", report: null });
+    // The board's reading is for logins only: a task login is not one.
+    expect((await boardDay(get("/api/eod?day=2026-09-08", luis))).status).toBe(401);
   });
 });

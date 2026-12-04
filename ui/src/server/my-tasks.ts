@@ -6,7 +6,7 @@ import type { Db } from "./db";
 import { failed, fromDashboard, refused, signInFirst } from "./http";
 import { sessionOf } from "./session";
 import { memberOfSession, type Member } from "./task-logins";
-import { daysBefore, memberSendsReport, reportsOf } from "./eod";
+import { asDay, daysBefore, memberSendsReport, reportsOf } from "./eod";
 import { mayMemberSend, memberSendsTicket, memberSentTickets, memberSetsStatus, memberTickets } from "./tickets";
 
 /** How far back their own end-of-day reports go on their page. */
@@ -75,5 +75,19 @@ export async function sendMyReport(request: Request, db: Db): Promise<Response> 
     return Response.json(await answer(db, member));
   } catch (error) {
     return failed(error);
+  }
+}
+
+/** ?day= Their own report of one day, any day, for the EOD tab of their page: { day, report }, the report null when there is none. */
+export async function myReportOn(request: Request, db: Db): Promise<Response> {
+  try {
+    const member = await memberOfSession(db, sessionOf(request));
+    if (!member) return signInFirst(request);
+    const day = asDay(new URL(request.url).searchParams.get("day"));
+    if (!day) return failed(new Error("Which day?"));
+    const [report] = await reportsOf(db, { sinceDay: day, untilDay: day, memberId: member.id });
+    return Response.json({ day, report: report ?? null });
+  } catch (error) {
+    return failed(error, 500);
   }
 }

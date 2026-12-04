@@ -9,6 +9,7 @@ import { dayIsNear, EOD_QUESTIONS, isLink, MOST_ANSWER, MOST_LINKS, MOST_NOTE } 
 import { isoDay } from "@/core/dates";
 import type { EodItem, EodReport, TicketStatus } from "@/core/types";
 import type { Db } from "./db";
+import { failed, signedInAs, signInFirst } from "./http";
 import { logEvent, setStatus, TEAM, ticketName, withoutRecordings } from "./tickets";
 
 type Ctx = { db: Db; ownerId: string; now: Date };
@@ -50,12 +51,12 @@ interface ItemRow {
 /** The day `days` before `now`, YYYY-MM-DD. */
 export const daysBefore = (now: Date, days: number) => isoDay(new Date(now.getTime() - days * 86_400_000));
 
-/** Reports from `sinceDay` on, newest day first, each task as it is now. `memberId` narrows them to one person. */
-export async function reportsOf(db: Db, opts: { sinceDay: string; memberId?: string }): Promise<EodReport[]> {
+/** Reports from `sinceDay` on (to `untilDay`, when given), newest day first, each task as it is now. `memberId` narrows them to one person. */
+export async function reportsOf(db: Db, opts: { sinceDay: string; untilDay?: string; memberId?: string }): Promise<EodReport[]> {
   const reports = await db.query<ReportRow>(
     `select r.id, r.member_id, m.name, r.day, r.answers, r.sent_at, r.updated_at from eod_reports r join team_members m on m.id = r.member_id
-     where r.owner_id = $1 and r.day >= $2 and ($3::text is null or r.member_id = $3) order by r.day desc, m.name, r.id`,
-    [TEAM, opts.sinceDay, opts.memberId ?? null],
+     where r.owner_id = $1 and r.day >= $2 and ($3::text is null or r.member_id = $3) and ($4::text is null or r.day <= $4) order by r.day desc, m.name, r.id`,
+    [TEAM, opts.sinceDay, opts.memberId ?? null, opts.untilDay ?? null],
   );
   if (!reports.length) return [];
   const items = await db.query<ItemRow>(
@@ -210,3 +211,22 @@ export const EOD_ACTIONS: Record<string, (c: Ctx, ...args: any[]) => Promise<voi
     await logEvent(c, taskId, `${moved ? "Status: In progress · " : ""}Sent back from the end-of-day report: ${reason}`);
   },
 };
+
+/** A day as a report keeps it, YYYY-MM-DD, or null. */
+export const asDay = (value: unknown): string | null => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(`${value}T12:00:00Z`)) ? value : null);
+
+/** Everyone's reports of one day, any day: the board keeps the last two weeks, this reads further back. */
+export const reportsOn = (db: Db, day: string) => reportsOf(db, { sinceDay: day, untilDay: day });
+
+/** ?day= Everyone's reports of that day, for the board's EOD tab, which keeps only the last two weeks itself. Logins only: { day, reports }. */
+export async function boardReportsOn(request: Request, db: Db): Promise<Response> {
+  const owner = await signedInAs(request, db);
+  if (!owner) return signInFirst(request);
+  try {
+    const day = asDay(new URL(request.url).searchParams.get("day"));
+    if (!day) return failed(new Error("Which day?"));
+    return Response.json({ day, reports: await reportsOn(db, day) });
+  } catch (error) {
+    return failed(error, 500);
+  }
+}

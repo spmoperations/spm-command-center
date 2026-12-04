@@ -12,8 +12,8 @@ import { ThemeToggle } from "@/components/Shell";
 import { LineChip, StatusPill } from "@/components/Tickets";
 import { PRIORITIES, PRIORITY_NAME, TASK_LINE_NAME, TASK_LINES, TICKET_STATUS_NAME, TICKET_STATUSES } from "@/core/config";
 import { addDays, dueLabel, isOverdue, isoDay, parseDay, soonestDue } from "@/core/dates";
-import type { EodInput, MyTask, MyTasksAnswer, Priority, SentTask, TaskLine, TicketStatus } from "@/core/types";
-import { MyReports, ReportForm } from "./Report";
+import type { EodInput, EodReport, MyTask, MyTasksAnswer, Priority, SentTask, TaskLine, TicketStatus } from "@/core/types";
+import { MyEod, ReportForm } from "./Report";
 
 type Mine = MyTasksAnswer;
 
@@ -359,6 +359,8 @@ export default function MyTasksPage() {
   const [sending, setSending] = useState(false);
   // Today's end-of-day report open on screen (see Report.tsx).
   const [reporting, setReporting] = useState(false);
+  // Which tab of their page shows: their tasks, or their end-of-day reports.
+  const [section, setSection] = useState<"tasks" | "eod">("tasks");
   const [notice, setNotice] = useState<string | null>(null);
   // The ticket a Slack message linked to, such as ?task=SPM-12, opens once, until it is closed.
   const [linkSeen, setLinkSeen] = useState(false);
@@ -516,18 +518,41 @@ export default function MyTasksPage() {
           </p>
         )}
         {mine && (
+          <div className="my-tabs">
+            <Seg<"tasks" | "eod">
+              value={section}
+              label="Your page"
+              onChange={setSection}
+              options={[
+                ["tasks", "Tasks"],
+                ["eod", todayReport ? "EOD" : "EOD · not sent today"],
+              ]}
+            />
+          </div>
+        )}
+        {mine && section === "eod" && (
+          <MyEod
+            reports={mine.reports ?? []}
+            today={today}
+            onWrite={() => setReporting(true)}
+            load={async (day) => ((await ask(undefined, `/api/my-tasks/eod?day=${encodeURIComponent(day)}`)) as unknown as { report: EodReport | null }).report}
+          />
+        )}
+        {mine && section === "tasks" && (
           <>
             <div className="view-head">
               <div className="muted my-intro">
                 {openOnes.length} open {openOnes.length === 1 ? "task" : "tasks"}
                 {overdue > 0 && <strong className="due over"> · {overdue} overdue</strong>}. Change a task&apos;s status as you work on it: the team sees it on their board straight away.
                 <span className="eod-state">
-                  {todayReport ? ` Today's report: sent at ${new Date(todayReport.updatedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}.` : " Today's report: not sent yet."}
+                  {todayReport ? ` Today's report: sent at ${new Date(todayReport.updatedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}.` : " Today's report: not sent yet. "}
+                  {!todayReport && (
+                    <button className="linkbtn" onClick={() => setSection("eod")}>
+                      Open EOD
+                    </button>
+                  )}
                 </span>
               </div>
-              <button className={`btn ${todayReport ? "" : "primary"} my-send-btn`} onClick={() => setReporting(true)}>
-                {todayReport ? "Change today's report" : "Today's report"}
-              </button>
               {mine.send && (
                 <button className="btn primary my-send-btn" onClick={() => setSending(true)}>
                   Send {firstName(mine.send.to)} a task
@@ -641,8 +666,7 @@ export default function MyTasksPage() {
             )}
           </>
         )}
-        {mine?.send && <SentList to={mine.send.to} sent={mine.send.sent} today={today} />}
-        {mine && <MyReports reports={mine.reports ?? []} />}
+        {mine?.send && section === "tasks" && <SentList to={mine.send.to} sent={mine.send.sent} today={today} />}
         {reporting && mine && (
           <ReportForm
             tasks={mine.tasks}

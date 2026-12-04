@@ -5,7 +5,8 @@
 // last week, with what the team made of each finished task.
 
 import { useEffect, useState } from "react";
-import { clock, dayName, Outcome } from "@/components/Eod";
+import { Seg } from "@/components/bits";
+import { clock, dayName, Outcome, Proof } from "@/components/Eod";
 import { StatusPill } from "@/components/Tickets";
 import { EOD_QUESTIONS, isLink, linksIn, MOST_ANSWER, MOST_LINKS, MOST_NOTE } from "@/core/eod";
 import { parseDay } from "@/core/dates";
@@ -178,42 +179,119 @@ export function ReportForm({ tasks, day, report, onClose, send }: { tasks: MyTas
   );
 }
 
-/** Their reports of the last week, newest first, with what the team made of each finished task. */
-export function MyReports({ reports }: { reports: EodReport[] }) {
-  if (!reports.length) return null;
+/** One report, as its person reads it: the answers, then each task with its proof and what the team made of it. */
+function ReportView({ r }: { r: EodReport }) {
   return (
-    <section className="panel tk-person eod-mine" aria-label="Your reports">
-      <div className="tk-col-head">
-        <h3>Your reports</h3>
-        <span className="num muted">{reports.length}</span>
-      </div>
-      <ul className="eod-days">
-        {reports.map((r) => (
-          <li key={r.id}>
-            <div className="eod-day-head">
-              <strong>{dayName(r.day)}</strong>
-              <span className="muted">
-                sent {clock(r.sentAt)}
-                {r.updatedAt > r.sentAt ? `, changed ${clock(r.updatedAt)}` : ""}
-              </span>
-            </div>
-            {r.items.length === 0 ? (
-              <p className="muted eod-empty">No tasks in it.</p>
-            ) : (
-              <ul className="tk-lines">
-                {r.items.map((i) => (
-                  <li key={i.taskId} className="tk-line">
-                    <span className="tk-num">{i.ticket}</span>
-                    <span className="eod-task-title">{i.title}</span>
-                    {i.status === "waiting" && <span className="eod-wait">Waiting on: {i.note}</span>}
-                    <Outcome i={i} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
+    <div className="eod-card eod-own">
+      <p className="muted eod-sent">
+        Sent {clock(r.sentAt)}
+        {r.updatedAt > r.sentAt ? `, changed ${clock(r.updatedAt)}` : ""}
+      </p>
+      <dl className="eod-answers">
+        {EOD_QUESTIONS.filter((q) => r.answers[q.key]).map((q) => (
+          <div key={q.key}>
+            <dt>{q.label}</dt>
+            <dd>{r.answers[q.key]}</dd>
+          </div>
         ))}
-      </ul>
+      </dl>
+      {r.items.length === 0 ? (
+        <p className="muted eod-empty">No tasks in it.</p>
+      ) : (
+        <ul className="eod-items">
+          {r.items.map((i) => (
+            <li key={i.taskId} className="eod-item">
+              <div className="eod-item-main">
+                <span className="tk-num">{i.ticket}</span>
+                <span className="eod-task-title">{i.title}</span>
+                <StatusPill status={i.status} />
+              </div>
+              <div className="eod-item-proof">
+                <Proof i={i} />
+              </div>
+              <div className="eod-item-act">
+                <Outcome i={i} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** How far back their own reports come with their page; an older day is read when they pick it. */
+const DAYS_WITH_PAGE = 7;
+
+/**
+ * The EOD tab of their page: today's report, to send or change, and any earlier day's, by date.
+ * `load` reads one day's report from the server, for a day older than their page brings.
+ */
+export function MyEod({ reports, today, load, onWrite }: { reports: EodReport[]; today: string; load(day: string): Promise<EodReport | null>; onWrite(): void }) {
+  const [day, setDay] = useState(today);
+  const [older, setOlder] = useState<Record<string, EodReport | null | undefined>>({});
+  const [problem, setProblem] = useState<string | null>(null);
+  const base = parseDay(today);
+  const shift = (n: number) => {
+    const d = new Date(base);
+    d.setDate(d.getDate() + n);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const yesterday = shift(-1);
+  const withPage = day >= shift(-(DAYS_WITH_PAGE - 1));
+  useEffect(() => {
+    if (withPage || day in older) return;
+    load(day).then(
+      (r) => {
+        setOlder((o) => ({ ...o, [day]: r }));
+        setProblem(null);
+      },
+      (e: Error) => setProblem(e.message),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [day, withPage]);
+  const report = withPage ? (reports.find((r) => r.day === day) ?? null) : older[day];
+  const name = day === today ? "Today" : day === yesterday ? "Yesterday" : dayName(day);
+
+  return (
+    <section className="panel tk-person eod-mine" aria-label="Your end-of-day reports">
+      <div className="eod-mine-head">
+        <h3>
+          {name}
+          {day !== today && day !== yesterday ? "" : `, ${dayName(day)}`}
+        </h3>
+        <div className="tk-filters eod-pick">
+          <Seg<string>
+            value={day === today || day === yesterday ? day : ""}
+            label="Which day"
+            onChange={setDay}
+            options={[
+              [today, "Today"],
+              [yesterday, "Yesterday"],
+            ]}
+          />
+          <input className="f" type="date" value={day} max={today} aria-label="Pick a day" onChange={(e) => e.target.value && setDay(e.target.value)} />
+        </div>
+      </div>
+      {problem && (
+        <p className="login-error" role="alert">
+          Could not read that day: {problem}
+        </p>
+      )}
+      {report === undefined ? (
+        <p className="loading">Loading…</p>
+      ) : report ? (
+        <ReportView r={report} />
+      ) : (
+        <p className="muted eod-empty">{day === today ? "You have not sent today's report yet. Send it at the end of your day: what you finished, with proof, and what you are waiting on." : "No report for this day."}</p>
+      )}
+      {day === today && (
+        <div className="eod-mine-foot">
+          <button className={`btn ${report ? "" : "primary"}`} onClick={onWrite}>
+            {report ? "Change today's report" : "Send today's report"}
+          </button>
+        </div>
+      )}
     </section>
   );
 }
