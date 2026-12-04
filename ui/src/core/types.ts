@@ -458,10 +458,54 @@ export interface SentTask {
   sentAt: number;
 }
 
+/** One task in an end-of-day report (see server/eod.ts). */
+export interface EodItem {
+  taskId: string;
+  /** Its name on the board, such as SPM-12. */
+  ticket: string;
+  title: string;
+  /** Its status when the report was sent. */
+  status: TicketStatus;
+  /** Its status now; null when the task is gone. */
+  statusNow: TicketStatus | null;
+  /** Links showing the work, such as a Google Doc. */
+  proof: string[];
+  note: string;
+  /** What the team made of it: checked, or sent back to In progress with why. Null until someone looks. */
+  outcome: "checked" | "sent_back" | null;
+  outcomeNote: string | null;
+  outcomeBy: string | null;
+  outcomeAt: number | null;
+}
+
+/** An end-of-day report: one person's day, sent from their task page. */
+export interface EodReport {
+  id: string;
+  /** Who sent it, on the team list. */
+  memberId: string;
+  name: string;
+  /** Their own day, YYYY-MM-DD. */
+  day: string;
+  /** The answers by question key (see EOD_QUESTIONS). */
+  answers: Record<string, string>;
+  sentAt: number;
+  updatedAt: number;
+  items: EodItem[];
+}
+
+/** What a person sends for their day: the answers, and each task they finished or worked on with its proof. */
+export interface EodInput {
+  day: string;
+  answers: Record<string, string>;
+  items: { taskId: string; proof: string[]; note: string }[];
+}
+
 /** What a task page is told: whose it is, the tickets given to them and, when they may, those they sent the owner. */
 export interface MyTasksAnswer {
   name: string;
   tasks: MyTask[];
+  /** Their own end-of-day reports of the last week, newest first, with what the team made of each task. */
+  reports: EodReport[];
   /** Who they may send tasks to, and what they sent lately. Absent when they may not. */
   send?: { to: string; sent: SentTask[] };
 }
@@ -613,6 +657,8 @@ export interface AppState {
   tasks: Task[];
   /** Tickets made again on the same days each week, for the same person: the team's (see server/repeats.ts). */
   repeats: RepeatingTask[];
+  /** End-of-day reports of the last two weeks, and everyone on the team list who sends them (a task login). */
+  eod: { reports: EodReport[]; people: { id: string; name: string }[] };
   suggestions: Suggestion[];
   /** What the checks flagged across the team, waiting to be made a ticket or turned down. */
   review: ReviewItem[];

@@ -12,7 +12,8 @@ import { ThemeToggle } from "@/components/Shell";
 import { LineChip, StatusPill } from "@/components/Tickets";
 import { PRIORITIES, PRIORITY_NAME, TASK_LINE_NAME, TASK_LINES, TICKET_STATUS_NAME, TICKET_STATUSES } from "@/core/config";
 import { addDays, dueLabel, isOverdue, isoDay, parseDay, soonestDue } from "@/core/dates";
-import type { MyTask, MyTasksAnswer, Priority, SentTask, TaskLine, TicketStatus } from "@/core/types";
+import type { EodInput, MyTask, MyTasksAnswer, Priority, SentTask, TaskLine, TicketStatus } from "@/core/types";
+import { MyReports, ReportForm } from "./Report";
 
 type Mine = MyTasksAnswer;
 
@@ -356,6 +357,8 @@ export default function MyTasksPage() {
   const [over, setOver] = useState<TicketStatus | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  // Today's end-of-day report open on screen (see Report.tsx).
+  const [reporting, setReporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   // The ticket a Slack message linked to, such as ?task=SPM-12, opens once, until it is closed.
   const [linkSeen, setLinkSeen] = useState(false);
@@ -449,6 +452,8 @@ export default function MyTasksPage() {
 
   // In the browser only, once the tasks are in: the server never draws them, nor the date.
   const today = mine ? isoDay(new Date()) : "";
+  // Their report for their own day, once sent.
+  const todayReport = mine?.reports?.find((r) => r.day === today) ?? null;
   const tasks = mine?.tasks ?? [];
   const clients = [...new Set(tasks.map((t) => t.client).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const typed = words.trim().toLowerCase();
@@ -516,7 +521,13 @@ export default function MyTasksPage() {
               <div className="muted my-intro">
                 {openOnes.length} open {openOnes.length === 1 ? "task" : "tasks"}
                 {overdue > 0 && <strong className="due over"> · {overdue} overdue</strong>}. Change a task&apos;s status as you work on it: the team sees it on their board straight away.
+                <span className="eod-state">
+                  {todayReport ? ` Today's report: sent at ${new Date(todayReport.updatedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}.` : " Today's report: not sent yet."}
+                </span>
               </div>
+              <button className={`btn ${todayReport ? "" : "primary"} my-send-btn`} onClick={() => setReporting(true)}>
+                {todayReport ? "Change today's report" : "Today's report"}
+              </button>
               {mine.send && (
                 <button className="btn primary my-send-btn" onClick={() => setSending(true)}>
                   Send {firstName(mine.send.to)} a task
@@ -631,6 +642,22 @@ export default function MyTasksPage() {
           </>
         )}
         {mine?.send && <SentList to={mine.send.to} sent={mine.send.sent} today={today} />}
+        {mine && <MyReports reports={mine.reports ?? []} />}
+        {reporting && mine && (
+          <ReportForm
+            tasks={mine.tasks}
+            day={today}
+            report={todayReport}
+            onClose={() => setReporting(false)}
+            send={async (input: EodInput) => {
+              const answer = await ask({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }, "/api/my-tasks/eod");
+              // Status changes still on their way stay on screen (see Ahead).
+              setMine(withAhead(answer, ahead.current));
+              setReporting(false);
+              setNotice("Today's report is sent. The team sees it on their board; you can change it until the end of your day.");
+            }}
+          />
+        )}
         {opened && <Detail key={opened.id} t={opened} today={today} onClose={close} onStatus={(st) => void setStatus(opened.id, st)} />}
         {sending && mine?.send && (
           <SendForm

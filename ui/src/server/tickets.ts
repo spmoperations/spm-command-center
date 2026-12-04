@@ -780,7 +780,7 @@ function checked(input: Partial<TicketInput>): Partial<TicketInput> {
 }
 
 /** Sets a ticket's status, keeping `done` and when it was done in step. */
-async function setStatus(c: Ctx, taskId: string, status: TicketStatus): Promise<void> {
+export async function setStatus(c: Ctx, taskId: string, status: TicketStatus): Promise<void> {
   const done = status === "done";
   await c.db.run("update tasks set status = $3, done = $4, done_at = case when $4 then coalesce(done_at, $5) else null end, updated_at = $5 where owner_id = $1 and id = $2", [
     TEAM,

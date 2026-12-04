@@ -1,17 +1,25 @@
 // The requests of the page of someone who signs in to see only their tasks (app/my-tasks), kept
-// here so the tests can run them: reading their tickets, moving one along the board and, when the
-// owner allowed it, sending the owner a task.
+// here so the tests can run them: reading their tickets, moving one along the board, sending their
+// end-of-day report and, when the owner allowed it, sending the owner a task.
 import type { MyTasksAnswer, TicketStatus } from "@/core/types";
 import type { Db } from "./db";
 import { failed, fromDashboard, refused, signInFirst } from "./http";
 import { sessionOf } from "./session";
 import { memberOfSession, type Member } from "./task-logins";
+import { daysBefore, memberSendsReport, reportsOf } from "./eod";
 import { mayMemberSend, memberSendsTicket, memberSentTickets, memberSetsStatus, memberTickets } from "./tickets";
 
-/** Their name, their tickets and, when they may send the owner tasks, those they sent. */
+/** How far back their own end-of-day reports go on their page. */
+const OWN_REPORT_DAYS = 7;
+
+/** Their name, their tickets, their own end-of-day reports and, when they may send the owner tasks, those they sent. */
 async function answer(db: Db, member: Member): Promise<MyTasksAnswer> {
-  const [tasks, send] = await Promise.all([memberTickets(db, member.id), mayMemberSend(db, member.id)]);
-  return { name: member.name, tasks, ...(send ? { send: { to: send.to, sent: await memberSentTickets(db, member.id) } } : {}) };
+  const [tasks, send, reports] = await Promise.all([
+    memberTickets(db, member.id),
+    mayMemberSend(db, member.id),
+    reportsOf(db, { memberId: member.id, sinceDay: daysBefore(new Date(), OWN_REPORT_DAYS) }),
+  ]);
+  return { name: member.name, tasks, reports, ...(send ? { send: { to: send.to, sent: await memberSentTickets(db, member.id) } } : {}) };
 }
 
 /** Their page's data, and nothing else. Signed out when the session is not a task login's, or no longer matches it. */
@@ -52,6 +60,19 @@ export async function sendMyTask(request: Request, db: Db): Promise<Response> {
     const input = (await request.json()) as { title?: unknown; description?: unknown; due?: unknown; line?: unknown };
     const ticket = await db.transaction((tx) => memberSendsTicket(tx, member, input));
     return Response.json({ ticket, ...(await answer(db, member)) });
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+/** Sends their end-of-day report: { day, answers, items } (see `memberSendsReport`). Answers with their page as it is now. */
+export async function sendMyReport(request: Request, db: Db): Promise<Response> {
+  if (!fromDashboard(request)) return refused();
+  try {
+    const member = await memberOfSession(db, sessionOf(request));
+    if (!member) return signInFirst(request);
+    await memberSendsReport(db, member, (await request.json()) as { day?: unknown; answers?: unknown; items?: unknown });
+    return Response.json(await answer(db, member));
   } catch (error) {
     return failed(error);
   }

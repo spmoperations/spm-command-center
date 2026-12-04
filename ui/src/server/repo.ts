@@ -19,6 +19,7 @@ import { hostedProblem, keysOnScreen } from "./app-keys";
 import { disconnectGoogle, googleAccounts, googleBlocked, googleCan } from "./google";
 import { isUploadKey, telegramAvatarIds, type StoredPicture } from "./media";
 import { SLACK_FILES_SCOPE, SLACK_NEEDS_UPLOAD, SLACK_UPLOAD_SCOPE, type Fetch } from "./slack";
+import { daysBefore, EOD_ACTIONS, reportingPeople, reportsOf } from "./eod";
 import { REPEAT_ACTIONS, repeatingTasks } from "./repeats";
 import { emailInUse, TASK_LOGIN_ACTIONS, taskLogins } from "./task-logins";
 import { hashPassword, MIN_PASSWORD, teamLogins } from "./team";
@@ -384,6 +385,8 @@ async function loadJobStatus(db: Db, ownerId: string): Promise<AppState["jobStat
 const rowsHash = (row: string, from: string) => `(select md5(coalesce(string_agg(h, '' order by h), '')) from (select md5((${row})::text) as h ${from}) x)`;
 
 const PARTS: StatePart[] = ["inbox", "calendar", "meetings", "rest"];
+/** How far back the board's end-of-day reports go. */
+const EOD_DAYS = 14;
 const HEAVY: HeavyPart[] = ["inbox", "calendar", "meetings"];
 
 /**
@@ -411,6 +414,8 @@ export async function stateStamps(db: Db, ownerId: string, now = new Date()): Pr
          $3::text,
          ${rowsHash("k", "from tasks k where k.owner_id = $2")},
          ${rowsHash("rt", "from repeating_tasks rt where rt.owner_id = $2")},
+         ${rowsHash("er", "from eod_reports er where er.owner_id = $2")},
+         ${rowsHash("ei", "from eod_items ei where ei.owner_id = $2")},
          ${rowsHash("row(v.id, v.at)", "from ticket_events v where v.owner_id = $2")},
          ${rowsHash("g", `from suggestions g where g.owner_id in (${teamUsersSql("$2")})`)},
          ${rowsHash("row(o.id, o.status, o.body, o.to_name, o.ctx, o.created_at, o.conversation_id, o.task_id, o.after_id)", "from outbox o where o.owner_id = $1")},
@@ -562,6 +567,8 @@ async function readState(db: Db, ownerId: string, now: Date, open: string | null
     callTitles,
     bookingTypes,
     repeats,
+    eodReports,
+    eodPeople,
   ] = await Promise.all([
     db.query<{ name: string }>("select name from users where id = $1", [ownerId]),
     loadRules(db, ownerId),
@@ -621,6 +628,9 @@ async function readState(db: Db, ownerId: string, now: Date, open: string | null
     ),
     // The team's repeating tasks, whoever set them up (see repeats.ts).
     repeatingTasks(db),
+    // End-of-day reports of the last two weeks, and who sends them (see eod.ts).
+    reportsOf(db, { sinceDay: daysBefore(now, EOD_DAYS) }),
+    reportingPeople(db),
   ]);
 
   const people = await teamPeople(db);
@@ -654,6 +664,7 @@ async function readState(db: Db, ownerId: string, now: Date, open: string | null
     inbox,
     tasks,
     repeats,
+    eod: { reports: eodReports, people: eodPeople },
     review: await reviewItems(db, ownerId, people),
     setAside: await setAsideItems(db, ownerId, people),
     clients: await teamClients(db, ownerId),
@@ -1408,6 +1419,8 @@ export const ACTIONS: Record<string, (c: ActionContext, ...args: any[]) => Promi
   ...TASK_LOGIN_ACTIONS,
   // Repeating tasks, shared by the team (see repeats.ts).
   ...REPEAT_ACTIONS,
+  // Checking the tasks in end-of-day reports, or sending them back (see eod.ts).
+  ...EOD_ACTIONS,
 };
 
 export async function applyAction(db: Db, type: string, args: unknown[], ownerId = OWNER_ID, now = new Date()): Promise<void> {

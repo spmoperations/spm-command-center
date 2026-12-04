@@ -934,6 +934,51 @@ img.avatar { object-fit: cover; background: var(--surface-2); }
 .rp-day.on { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
 .rp-help { margin: 0; font-size: 13px; }
 .rp-chip { color: var(--accent); border-color: var(--accent-soft); background: var(--accent-soft); }
+/* End-of-day reports: the form on a person's task page (app/my-tasks/Report.tsx) and the board's EOD tab (app/eod). */
+.eod-form { width: min(720px, 100%); }
+.eod-help { margin: 0; font-size: 13.5px; }
+.eod-h { margin: 6px 0 0; font-size: 14px; }
+.eod-empty { margin: 0; font-size: 13px; }
+.eod-task { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 8px; }
+.eod-task.on { border-color: var(--accent-soft); background: var(--surface-2); }
+.eod-task-head { display: flex; align-items: center; gap: 8px; cursor: pointer; min-width: 0; }
+.eod-task-title { min-width: 0; overflow-wrap: anywhere; }
+.eod-proof { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; }
+.eod-state { white-space: nowrap; }
+.eod-mine { margin-top: 18px; }
+.eod-days { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.eod-day-head { display: flex; gap: 8px; align-items: baseline; font-size: 13.5px; margin-bottom: 4px; }
+.eod-outcome { font-size: 13px; }
+.eod-outcome.ok { color: var(--good); font-weight: 600; }
+.eod-outcome.back { color: var(--bad); font-weight: 600; }
+.eod-outcome.wait { color: var(--warn); font-weight: 600; }
+.eod-wait { color: var(--warn); font-weight: 600; overflow-wrap: anywhere; }
+.eod-task.waiting.on { border-color: var(--warn-soft); }
+.eod-missing { margin: 0 0 14px; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line); font-size: 14px; }
+.eod-cards { display: grid; gap: 14px; }
+.eod-card { padding: 14px 16px; display: grid; gap: 10px; }
+.eod-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.eod-card-head h3 { margin: 0; font-size: 16px; }
+.eod-answers { margin: 0; display: grid; gap: 8px; }
+.eod-answers dt { font-size: 12.5px; color: var(--muted); }
+.eod-answers dd { margin: 2px 0 0; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.eod-items { list-style: none; margin: 0; padding: 0; display: grid; }
+.eod-item { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.eod-item.checked .eod-task-title { color: var(--muted); }
+.eod-item-main { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.eod-item-act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.eod-prooflist { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; min-width: 0; }
+.eod-prooflist a { overflow-wrap: anywhere; }
+.eod-note { color: var(--ink); overflow-wrap: anywhere; }
+.eod-noproof { font-size: 13px; }
+.eod-why { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.eod-why .f { min-width: 220px; }
+@media (max-width: 760px) {
+  .eod-item { grid-template-columns: minmax(0, 1fr); }
+  .eod-item-act { justify-content: flex-start; }
+  .eod-proof { grid-template-columns: minmax(0, 1fr); }
+  .eod-state { white-space: normal; }
+}
 .btn.on { border-color: var(--accent); color: var(--accent); }
 @media (max-width: 640px) {
   .rp-row { flex-direction: column; }

@@ -10,6 +10,7 @@ import { PROVIDERS } from "@/core/providers";
 import { evalMetric } from "@/core/targets";
 import type { Mode } from "@/core/types";
 import { HelpButton } from "@/components/Help";
+import { toCheck } from "@/core/eod";
 import { reviewWaiting } from "@/core/review";
 import { PROFESSIONAL_ONLY, refresh, setMode, signOut, useApp, useMode, useToast, type App } from "@/store/store";
 
@@ -24,6 +25,7 @@ const TABS = [
   { href: "/calendar", key: "calendar", label: "Calendar" },
   { href: "/review", key: "review", label: "Review" },
   { href: "/tasks", key: "tasks", label: "Tasks" },
+  { href: "/eod", key: "eod", label: "EOD" },
   { href: "/targets", key: "targets", label: "Targets" },
   { href: "/connections", key: "connections", label: "Connections" },
   { href: "/settings", key: "settings", label: "Settings" },
@@ -36,6 +38,8 @@ function navCounts({ state, now, today }: App, mode: Mode): Record<string, Count
   const emails = state.inbox.filter((c) => c.source === "gmail" && !c.done && !c.replied);
   const mine = state.tasks.filter((t) => t.mode === mode && isMine(t, state.me.id));
   const toReview = reviewWaiting(state.review).length;
+  // Finished tasks in end-of-day reports nobody has checked yet.
+  const unchecked = state.eod.reports.reduce((n, r) => n + r.items.filter(toCheck).length, 0);
   const clock = { day: now.getDate(), dim: daysInMonth(now) };
   const lagging = state.metrics
     .filter((m) => !m.parent)
@@ -48,6 +52,7 @@ function navCounts({ state, now, today }: App, mode: Mode): Record<string, Count
     emails: { text: emails.length, hot: false, title: `${emails.length} ${emails.length === 1 ? "email" : "emails"} not answered or done` },
     review: { text: toReview, hot: false, title: `${toReview} waiting to be made tickets or turned down` },
     tasks: { text: mine.length, hot: mine.some((t) => dueBy(t.due, today)), title: `${mine.length} on your plate` },
+    eod: { text: unchecked, hot: false, title: `${unchecked} finished ${unchecked === 1 ? "task" : "tasks"} in end-of-day reports to check` },
     targets: { text: lagging ? `${lagging} off` : "OK", hot: lagging > 0, title: lagging ? `${lagging} behind pace` : "All on pace" },
     connections: { text: `${connected} of ${providers.length}`, hot: false, title: `${connected} of ${providers.length} apps connected` },
   };

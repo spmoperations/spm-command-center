@@ -152,7 +152,7 @@ describe("what a task login can open", () => {
 
   it("is its own tasks and signing out; any other page opens its tasks, keeping a ticket's link", async () => {
     const token = tokenOf(await luisCookie());
-    expect([passes(visit("/my-tasks", token)), passes(visit("/api/my-tasks", token)), passes(visit("/api/my-tasks/send", token)), passes(visit("/api/logout", token))]).toEqual([true, true, true, true]);
+    expect([passes(visit("/my-tasks", token)), passes(visit("/api/my-tasks", token)), passes(visit("/api/my-tasks/send", token)), passes(visit("/api/my-tasks/eod", token)), passes(visit("/api/logout", token))]).toEqual([true, true, true, true, true]);
     expect(visit("/inbox", token).headers.get("location")).toBe(`${SITE}/my-tasks`);
     expect(visit("/tasks?task=SPM-3", token).headers.get("location")).toBe(`${SITE}/my-tasks?task=SPM-3`);
     expect(visit("/login", token).headers.get("location")).toBe(`${SITE}/my-tasks`);

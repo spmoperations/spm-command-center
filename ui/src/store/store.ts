@@ -9,7 +9,7 @@ import { isoDay, pad } from "@/core/dates";
 import { jobById } from "@/core/jobs";
 import { PROVIDER_NAME } from "@/core/providers";
 import type { AssignWhere } from "@/core/delegation";
-import type { AddedPicture, AppState, ChatLine, Conversation, ConversationChange, JobId, Mode, Person, Priority, Provider, RepeatingTask, RepeatInput, Rule, Stamps, StateAnswer, Suggestion, Task, TaskLine, TicketInput } from "@/core/types";
+import type { AddedPicture, AppState, ChatLine, Conversation, ConversationChange, EodItem, JobId, Mode, Person, Priority, Provider, RepeatingTask, RepeatInput, Rule, Stamps, StateAnswer, Suggestion, Task, TaskLine, TicketInput } from "@/core/types";
 import type { RejectReason } from "@/core/config";
 
 export interface UiState {
@@ -206,7 +206,7 @@ async function loadWhole(id: string) {
 
 const MODE_KEY = "command-center-mode";
 /** Pages that exist only on the Professional side. */
-export const PROFESSIONAL_ONLY = ["/departments", "/meetings", "/targets"];
+export const PROFESSIONAL_ONLY = ["/departments", "/meetings", "/targets", "/eod"];
 
 function rememberedMode(): Mode {
   // A link straight to a professional page wins over what was last picked.
@@ -497,6 +497,16 @@ export const addRepeat = (input: RepeatInput) => act("addRepeat", [input], "Repe
 export const editRepeat = (id: string, input: RepeatInput) => act("editRepeat", [id, input], "Repeating task saved");
 export const pauseRepeat = (id: string, paused: boolean) => act("pauseRepeat", [id, paused], paused ? "Paused" : "Repeating again", inRepeats(id, { active: !paused }));
 export const removeRepeat = (id: string) => act("removeRepeat", [id], "Repeating task removed. The tasks it made stay on the board.", (s) => ({ ...s, repeats: s.repeats.filter((r) => r.id !== id) }));
+
+// End-of-day reports, read by the team (see server/eod.ts): each finished task checked, or sent back to In progress.
+const inReport = (reportId: string, taskId: string, patch: Partial<EodItem>) => (s: AppState): AppState => ({
+  ...s,
+  eod: { ...s.eod, reports: s.eod.reports.map((r) => (r.id === reportId ? { ...r, items: r.items.map((i) => (i.taskId === taskId ? { ...i, ...patch } : i)) } : r)) },
+});
+export const checkReportItem = (reportId: string, taskId: string, checked = true) =>
+  act("checkReportItem", [reportId, taskId, checked], checked ? "Checked" : "Check taken back", inReport(reportId, taskId, { outcome: checked ? "checked" : null, outcomeNote: null }));
+export const sendBackReportItem = (reportId: string, taskId: string, why: string) =>
+  act("sendBackReportItem", [reportId, taskId, why], "Sent back to In progress", inReport(reportId, taskId, { outcome: "sent_back", outcomeNote: why.trim() }));
 
 // The review, shared by the team.
 const outOfReview = (ids: string[]) => (s: AppState): AppState => ({ ...s, review: s.review.filter((g) => !ids.includes(g.id)) });
