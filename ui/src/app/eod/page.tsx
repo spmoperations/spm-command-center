@@ -107,6 +107,8 @@ function ReportCard({ r, onChanged }: { r: EodReport; onChanged(): void }) {
 export default function EodPage() {
   const app = useApp();
   const [picked, setPicked] = useState<string | null>(null);
+  // Whose reports show: everyone's, or one person's (their id on the team list).
+  const [who, setWho] = useState("all");
   // Older days than the board keeps, read when picked: undefined while reading.
   const [older, setOlder] = useState<Record<string, EodReport[] | undefined>>({});
   const [problem, setProblem] = useState<string | null>(null);
@@ -134,6 +136,10 @@ export default function EodPage() {
   const yesterday = addDays(now, -1);
   const ofDay = kept ? state.eod.reports.filter((r) => r.day === day) : (older[day] ?? null);
   const missing = ofDay ? people.filter((p) => !ofDay.some((r) => r.memberId === p.id)) : [];
+  // Everyone who sends reports, and anyone who sent one that day without a login now.
+  const names = [...people, ...(ofDay ?? []).filter((r) => !people.some((p) => p.id === r.memberId)).map((r) => ({ id: r.memberId, name: r.name }))].sort((a, b) => a.name.localeCompare(b.name));
+  const shown = (ofDay ?? []).filter((r) => who === "all" || r.memberId === who);
+  const whoName = names.find((p) => p.id === who)?.name ?? "";
   const waiting = (ofDay ?? []).reduce((n, r) => n + r.items.filter(toCheck).length, 0);
   // A change to an older day's report is read again, as the board keeps only the last two weeks.
   const changed = () => {
@@ -152,6 +158,14 @@ export default function EodPage() {
           </div>
         </div>
         <div className="tk-filters eod-pick">
+          <select className="f" value={who} aria-label="Whose reports" onChange={(e) => setWho(e.target.value)}>
+            <option value="all">Everyone</option>
+            {names.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
           <Seg<string>
             value={day === today || day === yesterday ? day : ""}
             label="Which day"
@@ -176,13 +190,21 @@ export default function EodPage() {
         <p className="loading">Loading…</p>
       ) : (
         <>
-          {missing.length > 0 && (
+          {who === "all" && missing.length > 0 && (
             <p className="eod-missing">
               <strong>No report yet:</strong> {missing.map((p) => p.name).join(", ")}
               {parseDay(day).getDay() === 0 || parseDay(day).getDay() === 6 ? " (a weekend day)" : ""}
             </p>
           )}
-          {ofDay.length === 0 ? <p className="muted">Nobody has sent a report for {name}.</p> : <div className="eod-cards">{ofDay.map((r) => <ReportCard key={r.id} r={r} onChanged={changed} />)}</div>}
+          {shown.length === 0 ? (
+            <p className="muted">{who === "all" ? `Nobody has sent a report for ${name}.` : `${whoName || "They"} sent no report for ${name}.`}</p>
+          ) : (
+            <div className="eod-cards">
+              {shown.map((r) => (
+                <ReportCard key={r.id} r={r} onChanged={changed} />
+              ))}
+            </div>
+          )}
         </>
       )}
     </section>
