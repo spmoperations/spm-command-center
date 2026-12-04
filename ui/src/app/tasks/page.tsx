@@ -326,16 +326,16 @@ export default function TasksPage() {
           />
           <Seg<"all" | TaskLine> value={line} label="Agency, Consulting or Sales" onChange={setLine} options={[["all", "All"], ...TASK_LINES.map((l): [TaskLine, string] => [l, `${TASK_LINE_NAME[l]} ${openIn(l)}`])]} />
           <select className="f" value={who} aria-label="Whose tasks" onChange={(e) => setWho(e.target.value)}>
-            <option value="all">Everyone&apos;s tasks</option>
-            <option value={me}>My tasks</option>
+            <option value="all">Everyone</option>
+            <option value={me}>Me</option>
             {state.people
               .filter((p) => p.id !== me)
               .map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name}&apos;s tasks
+                  {p.name}
                 </option>
               ))}
-            <option value="none">Nobody&apos;s yet</option>
+            <option value="none">Nobody yet</option>
           </select>
           <select className="f" value={client} aria-label="Client" onChange={(e) => setClient(e.target.value)}>
             <option value="all">All clients</option>
