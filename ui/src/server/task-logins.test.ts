@@ -10,7 +10,7 @@ import { saveKeys } from "./app-keys";
 import type { Db } from "./db";
 import { GOOGLE_SIGN_IN_COOKIE, googleSignInCallback, googleSignInOffered, googleSignInRedirect } from "./google-sign-in";
 import { signedInAs } from "./http";
-import { moveMyTask, myTasks as myTasksOf, sendMyTask } from "./my-tasks";
+import { addMyTask, moveMyTask, myTasks as myTasksOf, sendMyTask } from "./my-tasks";
 import { applyAction, loadState, OWNER_ID, stateStamps } from "./repo";
 import { clearFailures, createSession, readSession, SESSION_COOKIE } from "./session";
 import type { Fetch } from "./slack";
@@ -152,7 +152,7 @@ describe("what a task login can open", () => {
 
   it("is its own tasks and signing out; any other page opens its tasks, keeping a ticket's link", async () => {
     const token = tokenOf(await luisCookie());
-    expect([passes(visit("/my-tasks", token)), passes(visit("/api/my-tasks", token)), passes(visit("/api/my-tasks/send", token)), passes(visit("/api/my-tasks/eod", token)), passes(visit("/api/logout", token))]).toEqual([true, true, true, true, true]);
+    expect([passes(visit("/my-tasks", token)), passes(visit("/api/my-tasks", token)), passes(visit("/api/my-tasks/send", token)), passes(visit("/api/my-tasks/eod", token)), passes(visit("/api/my-tasks/add", token)), passes(visit("/api/logout", token))]).toEqual([true, true, true, true, true, true]);
     expect(visit("/inbox", token).headers.get("location")).toBe(`${SITE}/my-tasks`);
     expect(visit("/tasks?task=SPM-3", token).headers.get("location")).toBe(`${SITE}/my-tasks?task=SPM-3`);
     expect(visit("/login", token).headers.get("location")).toBe(`${SITE}/my-tasks`);
@@ -241,6 +241,40 @@ describe("their own tasks", () => {
     expect((await listed(cookie)).tasks.map((t) => t.status)).toEqual(["done"]);
     await db.run("update tasks set done_at = $1", [Date.now() - 15 * 86_400_000]);
     expect((await listed(cookie)).tasks).toEqual([]);
+  });
+});
+
+describe("adding a task for themselves", () => {
+  const listed = async (cookie: string) => (await (await myTasks(get("/api/my-tasks", cookie))).json()) as MyTasksAnswer;
+  const add = (cookie: string, body: unknown, origin?: string) => addMyTask(post("/api/my-tasks/add", cookie, body, origin), db);
+
+  it("is open to everyone with a task login, and the task is theirs, on the team's board, under their name", async () => {
+    const cookie = await luisCookie();
+    // Nothing for the owner to turn on: anyone with a task login adds their own.
+    const res = await add(cookie, { title: "  Re-cut the Harbor teaser ", description: "Shorter intro.", due: "2026-10-12", line: "agency" });
+    expect(res.status).toBe(200);
+    const answer = (await res.json()) as MyTasksAnswer & { ticket: string };
+    expect(answer.ticket).toMatch(/^SPM-\d+$/);
+    expect(answer.tasks).toEqual([expect.objectContaining({ ticket: answer.ticket, title: "Re-cut the Harbor teaser", description: "Shorter intro.", due: "2026-10-12", status: "open" })]);
+    expect((await listed(cookie)).tasks.map((t) => t.ticket)).toEqual([answer.ticket]);
+    // On the board for the team: given to Luis, marked as added by him, and nobody told.
+    for (const who of [OWNER_ID, alex]) {
+      const task = (await loadState(db, who, now)).tasks.find((t) => t.title === "Re-cut the Harbor teaser");
+      expect(task).toMatchObject({ assignee: "member:u_luis", status: "open", due: "2026-10-12", line: "agency", source: { label: "Added by Luis Ramos" } });
+    }
+    const [row] = await db.query<{ id: string; created_by: string | null; sent_by: string | null; delegated_to: string }>("select id, created_by, sent_by, delegated_to from tasks where title = 'Re-cut the Harbor teaser'");
+    expect(row).toMatchObject({ created_by: null, sent_by: null, delegated_to: "u_luis" });
+    expect(await db.query("select by_user, by_name, what from ticket_events where task_id = $1", [row.id])).toEqual([{ by_user: null, by_name: "Luis Ramos", what: "Added for themselves" }]);
+    expect(await db.query("select count(*)::int as n from outbox")).toEqual([{ n: 0 }]);
+  });
+
+  it("needs a title, a real due day and a real line, and only from the dashboard", async () => {
+    const cookie = await luisCookie();
+    expect(await (await add(cookie, { title: "  " })).json()).toEqual({ error: "Give the task a title." });
+    expect(await (await add(cookie, { title: "Call the printer", due: "Friday" })).json()).toEqual({ error: "Pick a due date, or leave it empty." });
+    expect(await (await add(cookie, { title: "Call the printer", line: "marketing" })).json()).toEqual({ error: "That is not Agency, Consulting or Sales." });
+    expect((await add(cookie, { title: "Call the printer" }, "https://elsewhere.example")).status).toBe(403);
+    expect(await db.query("select count(*)::int as n from tasks where delegated_to = 'u_luis'")).toEqual([{ n: 0 }]);
   });
 });
 

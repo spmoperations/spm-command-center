@@ -1,13 +1,14 @@
 // The requests of the page of someone who signs in to see only their tasks (app/my-tasks), kept
-// here so the tests can run them: reading their tickets, moving one along the board, sending their
-// end-of-day report and, when the owner allowed it, sending the owner a task.
+// here so the tests can run them: reading their tickets, moving one along the board, adding a
+// task for themselves, sending their end-of-day report and, when the owner allowed it, sending
+// the owner a task.
 import type { MyTasksAnswer, TicketStatus } from "@/core/types";
 import type { Db } from "./db";
 import { failed, fromDashboard, refused, signInFirst } from "./http";
 import { sessionOf } from "./session";
 import { memberOfSession, type Member } from "./task-logins";
 import { asDay, daysBefore, memberSendsReport, reportsOf } from "./eod";
-import { mayMemberSend, memberSendsTicket, memberSentTickets, memberSetsStatus, memberTickets } from "./tickets";
+import { mayMemberSend, memberAddsTicket, memberSendsTicket, memberSentTickets, memberSetsStatus, memberTickets } from "./tickets";
 
 /** How far back their own end-of-day reports go on their page. */
 const OWN_REPORT_DAYS = 7;
@@ -89,5 +90,19 @@ export async function myReportOn(request: Request, db: Db): Promise<Response> {
     return Response.json({ day, report: report ?? null });
   } catch (error) {
     return failed(error, 500);
+  }
+}
+
+/** Adds a task for themselves: { title, description, due, line } (see `memberAddsTicket`). Answers with the task's name on the board and their page as it is now. */
+export async function addMyTask(request: Request, db: Db): Promise<Response> {
+  if (!fromDashboard(request)) return refused();
+  try {
+    const member = await memberOfSession(db, sessionOf(request));
+    if (!member) return signInFirst(request);
+    const input = (await request.json()) as { title?: unknown; description?: unknown; due?: unknown; line?: unknown };
+    const ticket = await db.transaction((tx) => memberAddsTicket(tx, member, input));
+    return Response.json({ ticket, ...(await answer(db, member)) });
+  } catch (error) {
+    return failed(error);
   }
 }

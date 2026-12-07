@@ -223,8 +223,11 @@ function Detail({ t, today, onClose, onStatus }: { t: MyTask; today: string; onC
 /** First name only, as a person is spoken of: "Jeremy". */
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
-/** The form to send the owner a task: what it is, the details, when it is due, and Agency, Consulting or Sales. */
-function SendForm({ to, onClose, onSent }: { to: string; onClose(): void; onSent(answer: Mine & { ticket?: string }): void }) {
+/**
+ * The form for a new task: what it is, the details, when it is due, and Agency, Consulting or
+ * Sales. Sent to the owner (`to`), or, with `to` null, added for themselves.
+ */
+function SendForm({ to, onClose, onSent }: { to: string | null; onClose(): void; onSent(answer: Mine & { ticket?: string }): void }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [due, setDue] = useState("");
@@ -242,7 +245,7 @@ function SendForm({ to, onClose, onSent }: { to: string; onClose(): void; onSent
     setBusy(true);
     setError(null);
     try {
-      onSent(await ask({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, description, due, line }) }, "/api/my-tasks/send"));
+      onSent(await ask({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, description, due, line }) }, to ? "/api/my-tasks/send" : "/api/my-tasks/add"));
     } catch (failure) {
       setError((failure as Error).message);
       setBusy(false);
@@ -250,9 +253,9 @@ function SendForm({ to, onClose, onSent }: { to: string; onClose(): void; onSent
   }
   return (
     <div className="cal-modal" role="presentation" onClick={() => !busy && onClose()}>
-      <form className="panel tk-form my-send" role="dialog" aria-modal="true" aria-label={`Send ${firstName(to)} a task`} onClick={(e) => e.stopPropagation()} onSubmit={(e) => void send(e)}>
-        <h3>Send {firstName(to)} a task</h3>
-        <p className="muted my-send-help">It goes on {firstName(to)}&apos;s board, marked as sent by you. You see below how far it has got.</p>
+      <form className="panel tk-form my-send" role="dialog" aria-modal="true" aria-label={to ? `Send ${firstName(to)} a task` : "Add a task for yourself"} onClick={(e) => e.stopPropagation()} onSubmit={(e) => void send(e)}>
+        <h3>{to ? `Send ${firstName(to)} a task` : "Add a task for yourself"}</h3>
+        <p className="muted my-send-help">{to ? `It goes on ${firstName(to)}'s board, marked as sent by you. You see below how far it has got.` : "It goes on your board as Open, and the team sees it on theirs as yours."}</p>
         <label className="tk-field">
           <span>What needs doing</span>
           <input
@@ -295,7 +298,7 @@ function SendForm({ to, onClose, onSent }: { to: string; onClose(): void; onSent
             Cancel
           </button>
           <button className="btn primary" disabled={busy}>
-            {busy ? "Sending…" : `Send to ${firstName(to)}`}
+            {busy ? (to ? "Sending…" : "Adding…") : to ? `Send to ${firstName(to)}` : "Add task"}
           </button>
         </div>
       </form>
@@ -357,6 +360,8 @@ export default function MyTasksPage() {
   const [over, setOver] = useState<TicketStatus | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  // The form for a task of their own open on screen.
+  const [adding, setAdding] = useState(false);
   // Today's end-of-day report open on screen (see Report.tsx).
   const [reporting, setReporting] = useState(false);
   // Which tab of their page shows: their tasks, or their end-of-day reports.
@@ -553,8 +558,11 @@ export default function MyTasksPage() {
                   )}
                 </span>
               </div>
+              <button className="btn primary my-send-btn" onClick={() => setAdding(true)}>
+                + New task
+              </button>
               {mine.send && (
-                <button className="btn primary my-send-btn" onClick={() => setSending(true)}>
+                <button className="btn my-send-btn" onClick={() => setSending(true)}>
                   Send {firstName(mine.send.to)} a task
                 </button>
               )}
@@ -683,6 +691,18 @@ export default function MyTasksPage() {
           />
         )}
         {opened && <Detail key={opened.id} t={opened} today={today} onClose={close} onStatus={(st) => void setStatus(opened.id, st)} />}
+        {adding && mine && (
+          <SendForm
+            to={null}
+            onClose={() => setAdding(false)}
+            onSent={({ ticket, ...answer }) => {
+              // Status changes still on their way stay on screen (see Ahead).
+              setMine(withAhead(answer, ahead.current));
+              setAdding(false);
+              setNotice(`Added to your tasks${ticket ? ` as ${ticket}` : ""}.`);
+            }}
+          />
+        )}
         {sending && mine?.send && (
           <SendForm
             to={mine.send.to}

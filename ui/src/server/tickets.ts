@@ -605,6 +605,8 @@ export interface NewTicket {
   line?: TaskLine | null;
   /** Someone on the team list who sent it from their task page (see `memberSendsTicket`): it is theirs, not a login's. */
   sentBy?: { id: string; name: string } | null;
+  /** Someone on the team list who made it for themselves on their task page (see `memberAddsTicket`): made under their name, not a login's. */
+  madeBy?: { id: string; name: string } | null;
 }
 
 /** Makes a ticket on the team's board, with the next number, and says so in its history. */
@@ -632,7 +634,7 @@ export async function insertTicket(c: Ctx, t: NewTicket, said = "Created"): Prom
       t.delegable ?? true,
       t.mode ?? "professional",
       now,
-      t.sentBy ? null : c.ownerId,
+      t.sentBy || t.madeBy ? null : c.ownerId,
       t.src ? (t.sourceOwner ?? c.ownerId) : null,
       t.source?.quote ?? null,
       t.source?.label ?? null,
@@ -642,7 +644,8 @@ export async function insertTicket(c: Ctx, t: NewTicket, said = "Created"): Prom
       t.sentBy?.id ?? null,
     ],
   );
-  if (t.sentBy) await memberEvent(c.db, t.sentBy.name, id, said, c.now);
+  const member = t.sentBy ?? t.madeBy;
+  if (member) await memberEvent(c.db, member.name, id, said, c.now);
   else await logEvent(c, id, said);
   return id;
 }
@@ -873,30 +876,62 @@ export async function memberSentTickets(db: Db, memberId: string, now = new Date
  * (see `mayMemberSend`). It lands on the board as the owner's, open, marked as sent by them, and
  * goes in its history under their name. Answers its name on the board, such as SPM-57.
  */
-export async function memberSendsTicket(db: Db, member: { id: string; name: string }, input: { title?: unknown; description?: unknown; due?: unknown; line?: unknown }, now = new Date()): Promise<string> {
-  const allowed = await mayMemberSend(db, member.id);
-  if (!allowed) throw new Error("Sending tasks is not turned on for you. Ask the owner to turn it on.");
+/** What someone on the team list typed for a new task on their page, checked: a title, details, a due day or none, and a line or none. */
+function memberInput(input: { title?: unknown; description?: unknown; due?: unknown; line?: unknown }) {
   const title = tidy(input.title, 300);
   if (!title) throw new Error("Give the task a title.");
   const due = input.due ?? "";
   if (!isDue(due)) throw new Error("Pick a due date, or leave it empty.");
   const line = input.line || null;
   if (line !== null && !TASK_LINES.includes(line as TaskLine)) throw new Error("That is not Agency, Consulting or Sales.");
+  return { title, description: tidy(input.description, 4000), due, line: line as TaskLine | null };
+}
+
+export async function memberSendsTicket(db: Db, member: { id: string; name: string }, input: { title?: unknown; description?: unknown; due?: unknown; line?: unknown }, now = new Date()): Promise<string> {
+  const allowed = await mayMemberSend(db, member.id);
+  if (!allowed) throw new Error("Sending tasks is not turned on for you. Ask the owner to turn it on.");
+  const { title, description, due, line } = memberInput(input);
   const id = await insertTicket(
     { db, ownerId: TEAM, now },
     {
       title,
-      description: tidy(input.description, 4000),
+      description,
       project: "",
       pri: "mid",
       due,
       assigneeUser: OWNER_ID,
       source: { label: `Sent by ${member.name}`, quote: "", from: "" },
-      line: line as TaskLine | null,
+      line,
       sentBy: member,
     },
     `Sent to ${allowed.to}`,
   );
+  const [t] = await db.query<{ number: number | null }>("select number from tasks where owner_id = $1 and id = $2", [TEAM, id]);
+  return ticketName(t?.number ?? null);
+}
+
+/**
+ * Someone on the team list adds a task for themselves on their own page: it is theirs, on the
+ * team's board like any other, open, marked as added by them, and its history says so under
+ * their name. Nobody is told: it is their own. Answers its name on the board, such as SPM-57.
+ */
+export async function memberAddsTicket(db: Db, member: { id: string; name: string }, input: { title?: unknown; description?: unknown; due?: unknown; line?: unknown }, now = new Date()): Promise<string> {
+  const { title, description, due, line } = memberInput(input);
+  const [person] = await db.query<{ role: string }>("select role from team_members where owner_id = $1 and id = $2", [TEAM, member.id]);
+  if (!person) throw new Error("You are no longer on the team list.");
+  const id = await insertTicket(
+    { db, ownerId: TEAM, now },
+    { title, description, project: "", pri: "mid", due, assigneeUser: null, source: { label: `Added by ${member.name}`, quote: "", from: "" }, line, madeBy: member },
+    "Added for themselves",
+  );
+  await db.run("update tasks set delegated_to = $3, delegated_name = $4, delegated_role = $5, delegated_note = '', delegated_at = $6 where owner_id = $1 and id = $2", [
+    TEAM,
+    id,
+    member.id,
+    member.name,
+    person.role,
+    now.getTime(),
+  ]);
   const [t] = await db.query<{ number: number | null }>("select number from tasks where owner_id = $1 and id = $2", [TEAM, id]);
   return ticketName(t?.number ?? null);
 }
