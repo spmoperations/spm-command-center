@@ -3,6 +3,7 @@ import { tick, type JobRun } from "@/jobs/runner";
 import { ready } from "@/server/boot";
 import { failed, fromScheduler } from "@/server/http";
 import { OWNER_ID } from "@/server/owner";
+import { postDigest } from "@/server/digest";
 import { makeRepeats } from "@/server/repeats";
 import { scheduledOwners } from "@/server/team";
 
@@ -29,6 +30,15 @@ export async function GET(request: Request) {
     } catch (error) {
       console.error(`[command-center] repeating tasks failed: ${(error as Error).message}`);
     }
+    // The daily task digest at 9:00 Amsterdam time on weekdays, queued before the checks below send it.
+    let digest: string = "off";
+    try {
+      digest = await postDigest(db);
+      if (digest.startsWith("failed")) console.error(`[command-center] task digest ${digest}`);
+    } catch (error) {
+      digest = "failed";
+      console.error(`[command-center] task digest failed: ${(error as Error).message}`);
+    }
     const runs: (JobRun & { owner: string })[] = [];
     for (const owner of await scheduledOwners(db)) {
       // One person's failing checks never hold up the next person's.
@@ -39,7 +49,7 @@ export async function GET(request: Request) {
       }
     }
     // Which person a run was for is not said: only the owner's runs are named, the rest are counted.
-    return Response.json({ ok: runs.every((r) => r.ok), ran: runs.filter((r) => r.owner === OWNER_ID).map((r) => ({ check: r.jobId, ok: r.ok, result: r.message })), team: runs.filter((r) => r.owner !== OWNER_ID).length, repeats });
+    return Response.json({ ok: runs.every((r) => r.ok), ran: runs.filter((r) => r.owner === OWNER_ID).map((r) => ({ check: r.jobId, ok: r.ok, result: r.message })), team: runs.filter((r) => r.owner !== OWNER_ID).length, repeats, digest });
   } catch (error) {
     return failed(error, 500);
   }

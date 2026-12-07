@@ -19,6 +19,7 @@ import { hostedProblem, keysOnScreen } from "./app-keys";
 import { disconnectGoogle, googleAccounts, googleBlocked, googleCan } from "./google";
 import { isUploadKey, telegramAvatarIds, type StoredPicture } from "./media";
 import { SLACK_FILES_SCOPE, SLACK_NEEDS_UPLOAD, SLACK_UPLOAD_SCOPE, type Fetch } from "./slack";
+import { DIGEST_ACTIONS, digestState } from "./digest";
 import { daysBefore, EOD_ACTIONS, reportingPeople, reportsOf } from "./eod";
 import { REPEAT_ACTIONS, repeatingTasks } from "./repeats";
 import { emailInUse, TASK_LOGIN_ACTIONS, taskLogins } from "./task-logins";
@@ -416,6 +417,7 @@ export async function stateStamps(db: Db, ownerId: string, now = new Date()): Pr
          ${rowsHash("rt", "from repeating_tasks rt where rt.owner_id = $2")},
          ${rowsHash("er", "from eod_reports er where er.owner_id = $2")},
          ${rowsHash("ei", "from eod_items ei where ei.owner_id = $2")},
+         ${rowsHash("td", "from task_digest td where td.owner_id = $2")},
          ${rowsHash("row(v.id, v.at)", "from ticket_events v where v.owner_id = $2")},
          ${rowsHash("g", `from suggestions g where g.owner_id in (${teamUsersSql("$2")})`)},
          ${rowsHash("row(o.id, o.status, o.body, o.to_name, o.ctx, o.created_at, o.conversation_id, o.task_id, o.after_id)", "from outbox o where o.owner_id = $1")},
@@ -569,6 +571,7 @@ async function readState(db: Db, ownerId: string, now: Date, open: string | null
     repeats,
     eodReports,
     eodPeople,
+    digest,
   ] = await Promise.all([
     db.query<{ name: string }>("select name from users where id = $1", [ownerId]),
     loadRules(db, ownerId),
@@ -631,6 +634,8 @@ async function readState(db: Db, ownerId: string, now: Date, open: string | null
     // End-of-day reports of the last two weeks, and who sends them (see eod.ts).
     reportsOf(db, { sinceDay: daysBefore(now, EOD_DAYS) }),
     reportingPeople(db),
+    // The daily task digest's settings and how it would read now (see digest.ts).
+    digestState(db, now),
   ]);
 
   const people = await teamPeople(db);
@@ -665,6 +670,7 @@ async function readState(db: Db, ownerId: string, now: Date, open: string | null
     tasks,
     repeats,
     eod: { reports: eodReports, people: eodPeople },
+    digest,
     review: await reviewItems(db, ownerId, people),
     setAside: await setAsideItems(db, ownerId, people),
     clients: await teamClients(db, ownerId),
@@ -1421,6 +1427,8 @@ export const ACTIONS: Record<string, (c: ActionContext, ...args: any[]) => Promi
   ...REPEAT_ACTIONS,
   // Checking the tasks in end-of-day reports, or sending them back (see eod.ts).
   ...EOD_ACTIONS,
+  // The daily task digest in the team's channel (see digest.ts).
+  ...DIGEST_ACTIONS,
 };
 
 export async function applyAction(db: Db, type: string, args: unknown[], ownerId = OWNER_ID, now = new Date()): Promise<void> {

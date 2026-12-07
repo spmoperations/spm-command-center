@@ -7,6 +7,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Seg } from "@/components/bits";
+import { CopyReminder } from "@/components/Chase";
 import { RepeatsPanel } from "@/components/Repeats";
 import { reviewWaiting } from "@/core/review";
 import { assignable, LineChip, SourceBox, sourceApp, StatusPill, ticketName, TicketForm, Who } from "@/components/Tickets";
@@ -119,7 +120,7 @@ function TicketLine({ t, app, onOpen }: { t: Task; app: App; onOpen(): void }) {
 }
 
 /** Everything one person has: what is open, soonest due first, and what they have done. */
-function PersonTickets({ name, list, app, onOpen }: { name: string | null; list: Task[]; app: App; onOpen(id: string): void }) {
+function PersonTickets({ personId, name, list, app, onOpen }: { personId: string; name: string | null; list: Task[]; app: App; onOpen(id: string): void }) {
   const [showDone, setShowDone] = useState(false);
   const open = list.filter((t) => !t.done).sort((a, b) => soonestDue(a.due, b.due) || (a.number ?? 0) - (b.number ?? 0));
   const done = list.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
@@ -135,6 +136,7 @@ function PersonTickets({ name, list, app, onOpen }: { name: string | null; list:
           {waiting > 0 && ` · ${waiting} waiting on someone`}
           {done.length > 0 && ` · ${done.length} done`}
         </span>
+        {name && (personId.startsWith("member:") || personId.startsWith("user:")) && <CopyReminder app={app} personId={personId} name={name} tasks={list} />}
       </div>
       {open.length > 0 ? (
         <ul className="tk-lines">
@@ -177,7 +179,7 @@ function ByPerson({ tickets, app, onOpen }: { tickets: Task[]; app: App; onOpen(
       {[...groups]
         .sort(([a], [b]) => order(a) - order(b))
         .map(([key, g]) => (
-          <PersonTickets key={key} name={g.name} list={g.list} app={app} onOpen={onOpen} />
+          <PersonTickets key={key} personId={key} name={g.name} list={g.list} app={app} onOpen={onOpen} />
         ))}
       {groups.size === 0 && <p className="muted">No tickets yet.</p>}
     </div>
@@ -346,6 +348,14 @@ export default function TasksPage() {
           <button className={`btn ${repeating ? "on" : ""}`} aria-pressed={repeating} onClick={() => setRepeating(!repeating)}>
             Repeating{state.repeats.length ? ` ${state.repeats.length}` : ""}
           </button>
+          {who !== "all" && who !== "none" && (
+            <CopyReminder
+              app={app}
+              personId={who}
+              name={state.people.find((p) => p.id === who)?.name ?? "them"}
+              tasks={inMode.filter((t) => t.assignee === who)}
+            />
+          )}
           <button className="btn primary" onClick={() => setAdding(true)}>
             + New task
           </button>

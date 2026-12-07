@@ -1,5 +1,6 @@
 "use client";
 
+import { DigestSettings } from "@/components/Digest";
 import Link from "next/link";
 import { useState } from "react";
 import { Seg } from "@/components/bits";
@@ -1008,6 +1009,7 @@ export default function SettingsPage() {
         <a href="#channels">Channels</a>
         {app.state.telegramAvailable && app.state.connections.telegram.connected && <a href="#telegram">Telegram chats</a>}
         <a href="#team">Team</a>
+        <a href="#digest">Task digest</a>
         {app.state.me.isOwner && <a href="#logins">Team logins</a>}
         <a href="#urgent">What is urgent</a>
         <a href="#labels">{PERSONAL_SIDE ? "Personal or Professional" : "Agency or Consulting"}</a>
@@ -1019,6 +1021,7 @@ export default function SettingsPage() {
       <Channels app={app} />
       <TelegramChats app={app} />
       <Team app={app} />
+      <DigestSettings app={app} />
       {app.state.me.isOwner && <TeamLogins app={app} />}
 
       <RuleList<Priority>

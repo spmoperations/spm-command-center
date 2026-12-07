@@ -1,0 +1,71 @@
+// Chasing open tasks: the order, the Copy reminder message, and the daily digest's words and timing.
+import { describe, expect, it } from "vitest";
+import { chaseOrder, digestIsDue, digestMessage, inAmsterdam, reminderMessage, type ChaseTask } from "./chase";
+
+const TODAY = "2026-12-07";
+const task = (ticket: string, title: string, due: string, client = ""): ChaseTask => ({ ticket, title, client, due, link: `https://cc.example/tasks?task=${ticket}` });
+
+describe("chasing open tasks", () => {
+  it("lists overdue first, then by due date, and no due date last", () => {
+    const list = [task("SPM-1", "No date", ""), task("SPM-2", "Next week", "2026-12-14"), task("SPM-3", "Late", "2026-12-01"), task("SPM-4", "Later late", "2026-12-04"), task("SPM-5", "Today", "2026-12-07")];
+    expect(chaseOrder(list, TODAY).map((t) => t.title)).toEqual(["Late", "Later late", "Today", "Next week", "No date"]);
+  });
+
+  it("writes the reminder for one person: numbered, client, due, overdue marked, a date asked for, each title linked", () => {
+    const { text, html } = reminderMessage("Maya", [task("SPM-7", "Cut the reel", "2026-12-09", "Harbor"), task("SPM-8", "Fix the hook", "2026-12-02"), task("SPM-9", "Send the deck", "")], TODAY);
+    expect(text).toBe(
+      [
+        "Hey @Maya, quick check on your open tasks:",
+        "",
+        "1. Fix the hook, due Wed, Dec 2 :warning: overdue https://cc.example/tasks?task=SPM-8",
+        "2. Cut the reel (Harbor), due Wed, Dec 9 https://cc.example/tasks?task=SPM-7",
+        "3. Send the deck, no due date, please add one https://cc.example/tasks?task=SPM-9",
+        "",
+        "Can you reply per number with: done / new ETA / blocked (+ by what)?",
+        "Thanks!",
+      ].join("\n"),
+    );
+    expect(html).toContain('<ol><li><a href="https://cc.example/tasks?task=SPM-8">Fix the hook</a>, due Wed, Dec 2 :warning: overdue</li>');
+    expect(reminderMessage("A & B", [task("SPM-1", "<b>x</b>", "")], TODAY).html).toContain("Hey @A &amp; B");
+  });
+
+  it("writes the digest: everyone with open tasks tagged, counts, overdue first and marked, replies in the thread", () => {
+    const text = digestMessage(
+      [
+        { name: "Maya", slackId: "UQ1", tasks: [task("SPM-7", "Cut the reel", "2026-12-09", "Harbor"), task("SPM-8", "Fix the hook", "2026-12-02")] },
+        { name: "Nobody yet", slackId: null, tasks: [] },
+        { name: "Daniel", slackId: null, tasks: [task("SPM-3", "Edit | cut", "")] },
+      ],
+      TODAY,
+    );
+    expect(text).toBe(
+      [
+        "Good morning team :sunny: Open tasks for today:",
+        "",
+        "*Daniel* (1 open, 0 overdue)",
+        "• <https://cc.example/tasks?task=SPM-3|Edit / cut>, no due date, please add one",
+        "",
+        "<@UQ1> (2 open, 1 overdue)",
+        "• :warning: <https://cc.example/tasks?task=SPM-8|Fix the hook>, due Wed, Dec 2 (overdue)",
+        "• <https://cc.example/tasks?task=SPM-7|Cut the reel> (Harbor), due Wed, Dec 9",
+        "",
+        "Please reply in the thread per task: done / new ETA / blocked.",
+      ].join("\n"),
+    );
+    expect(digestMessage([{ name: "Q", slackId: "U1", tasks: [] }], TODAY)).toBe("Good morning team :sunny: All clear :white_check_mark: Nobody has open tasks today.");
+  });
+
+  it("goes out at 9:00 Amsterdam time on weekdays, once a day, summer and winter", () => {
+    // Monday 7 Dec 2026, winter time (UTC+1): 9:00 is 8:00 UTC.
+    expect(inAmsterdam(new Date("2026-12-07T08:00:00Z"))).toEqual({ day: "2026-12-07", weekday: 1, minutes: 540 });
+    expect(digestIsDue(null, new Date("2026-12-07T07:59:00Z")).due).toBe(false);
+    expect(digestIsDue(null, new Date("2026-12-07T08:00:00Z"))).toEqual({ due: true, day: "2026-12-07" });
+    expect(digestIsDue("2026-12-07", new Date("2026-12-07T10:00:00Z")).due).toBe(false);
+    // Saturday and Sunday: none.
+    expect(digestIsDue("2026-12-04", new Date("2026-12-05T10:00:00Z")).due).toBe(false);
+    expect(digestIsDue("2026-12-04", new Date("2026-12-06T10:00:00Z")).due).toBe(false);
+    // Summer time (UTC+2): 9:00 is 7:00 UTC.
+    expect(digestIsDue(null, new Date("2026-06-08T07:00:00Z")).due).toBe(true);
+    expect(digestIsDue(null, new Date("2026-06-08T06:59:00Z")).due).toBe(false);
+  });
+});

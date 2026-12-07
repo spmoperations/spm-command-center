@@ -1,0 +1,106 @@
+// The daily task digest: set up in Settings, posted at 9:00 Amsterdam time on weekdays from the
+// chosen login's Slack account into the team's channel, once a day, through the outbox.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { TicketInput } from "@/core/types";
+import type { Db } from "./db";
+import { openTasksByPerson, postDigest } from "./digest";
+import { applyAction, loadState, OWNER_ID } from "./repo";
+import { seal } from "./secrets";
+import { NOW, reset, seed, testDb } from "./testing";
+
+let db: Db;
+let alex = "";
+const now = new Date(NOW);
+const act = (who: string, type: string, ...args: unknown[]) => applyAction(db, type, args, who, now);
+const refused = (who: string, type: string, ...args: unknown[]) =>
+  act(who, type, ...args).then(
+    () => "done",
+    (e: Error) => e.message,
+  );
+const ticket = (input: Partial<TicketInput>): TicketInput => ({ title: "Cut the Harbor reel", description: "", assignee: "member:u_luis", client: "Harbor", due: "", status: "open", notify: [], ...input });
+const outbox = () => db.query<{ owner_id: string; target: string; to_name: string; body: string }>("select owner_id, target, to_name, body from outbox order by created_at, id");
+// Monday 12 Oct 2026, summer time: 9:00 in Amsterdam is 7:00 UTC.
+const monday = (hhmm: string) => new Date(`2026-10-12T${hhmm}:00+02:00`);
+
+beforeAll(async () => {
+  db = await testDb();
+});
+afterAll(() => db.close());
+beforeEach(async () => {
+  process.env.LOGIN_EMAIL = "jeremy@example.com";
+  process.env.LOGIN_PASSWORD = "the owner's password";
+  process.env.SITE_URL = "https://cc.example";
+  await reset(db);
+  await seed(db);
+  await act(OWNER_ID, "addTeamLogin", "Alex", "alex@example.com", "a long enough password");
+  alex = (await db.query<{ id: string }>("select id from users where login_email = 'alex@example.com'"))[0].id;
+  await db.run("insert into slack_channels (owner_id, id, name, kind) values ($1, 'C_TASKS', 'spm-tasks', 'public')", [OWNER_ID]);
+  await db.run("insert into connections (owner_id, provider, secret, label, connected_at) values ($1, 'slack', $2, 'Alex', $3)", [alex, seal("a-login"), NOW]);
+  await act(alex, "createTicket", ticket({ title: "Cut the Harbor reel", due: "2026-10-01" }));
+  await act(alex, "createTicket", ticket({ title: "Write the hooks", due: "2026-10-20", client: "" }));
+  await act(alex, "createTicket", ticket({ title: "Book the studio", assignee: `user:${alex}` }));
+  await act(alex, "createTicket", ticket({ title: "Done already", status: "done" }));
+});
+afterEach(() => {
+  delete process.env.SITE_URL;
+});
+
+describe("the daily task digest", () => {
+  it("lists everyone with open tasks, logins too, with their Slack account and a link to each task", async () => {
+    const people = await openTasksByPerson(db);
+    expect(people.map((p) => [p.name, p.slackId, p.tasks.map((t) => t.title)]).sort()).toEqual([
+      ["Alex", null, ["Book the studio"]],
+      ["Luis Ramos", "ULUIS", ["Cut the Harbor reel", "Write the hooks"]],
+    ]);
+    expect(people.find((p) => p.name === "Luis Ramos")?.tasks[0].link).toMatch(/^https:\/\/cc\.example\/tasks\?task=SPM-\d+$/);
+    expect((await openTasksByPerson(db, ["member:u_luis"])).map((p) => p.name)).toEqual(["Luis Ramos"]);
+  });
+
+  it("is off until set up, and turned on only with a channel and a login with Slack", async () => {
+    expect(await postDigest(db, monday("09:00"))).toBe("off");
+    expect(await refused(alex, "setDigest", { enabled: true })).toBe("Pick the channel and whose Slack account posts it before turning the digest on.");
+    expect(await refused(alex, "setDigest", { channelId: "C_UNKNOWN" })).toBe("That channel is not one the dashboard knows. Refresh the channel list in Settings first.");
+    expect(await refused(alex, "setDigest", { postAs: "u_nobody" })).toBe("That login is not on the team.");
+    await act(alex, "setDigest", { channelId: "C_TASKS", postAs: alex, enabled: true });
+    const { digest } = await loadState(db, OWNER_ID, monday("08:00"));
+    expect(digest).toMatchObject({ enabled: true, channel: { id: "C_TASKS", name: "spm-tasks" }, postAs: alex, onlyPeople: [], lastDay: null });
+    expect(digest.posters.map((p) => p.name)).toEqual(["Alex"]);
+    expect(digest.preview).toMatch(/^Good morning team :sunny: Open tasks for today:/);
+  });
+
+  it("posts at 9:00 Amsterdam time on a weekday, once, from the chosen login's Slack, in the channel", async () => {
+    await act(alex, "setDigest", { channelId: "C_TASKS", postAs: alex, enabled: true });
+    expect(await postDigest(db, monday("08:59"))).toBe("not due");
+    expect(await postDigest(db, monday("09:00"))).toBe("posted");
+    expect(await postDigest(db, monday("09:05"))).toBe("not due");
+    const [message] = await outbox();
+    expect(message).toMatchObject({ owner_id: alex, target: "C_TASKS", to_name: "#spm-tasks" });
+    expect(message.body).toContain("<@ULUIS> (2 open, 1 overdue)");
+    expect(message.body).toContain("|Cut the Harbor reel> (Harbor), due Thu, Oct 1 (overdue)");
+    expect(message.body).toContain("*Alex* (1 open, 0 overdue)");
+    expect(message.body).not.toContain("Done already");
+    // Not on Saturday or Sunday.
+    expect(await postDigest(db, new Date("2026-10-17T09:00:00+02:00"))).toBe("not due");
+    expect(await outbox()).toHaveLength(1);
+  });
+
+  it("for a first test, covers only the people picked, and Post now posts at once and counts for the day", async () => {
+    await act(alex, "setDigest", { channelId: "C_TASKS", postAs: alex, onlyPeople: [`user:${alex}`, "not an id"] });
+    expect((await loadState(db, OWNER_ID, now)).digest.onlyPeople).toEqual([`user:${alex}`]);
+    await applyAction(db, "postDigestNow", [], alex, monday("08:00"));
+    const [message] = await outbox();
+    expect(message.body).toContain("*Alex* (1 open, 0 overdue)");
+    expect(message.body).not.toContain("ULUIS");
+    // Turned on that day: 9:00 does not post it again.
+    await act(alex, "setDigest", { enabled: true });
+    expect(await postDigest(db, monday("09:00"))).toBe("not due");
+  });
+
+  it("says when the posting login has no Slack, and does not try again all day", async () => {
+    await act(alex, "setDigest", { channelId: "C_TASKS", postAs: alex, enabled: true });
+    await db.run("delete from connections where owner_id = $1", [alex]);
+    expect(await postDigest(db, monday("09:00"))).toBe("failed: The login that posts the digest has not connected Slack. Pick another, or connect it.");
+    expect(await postDigest(db, monday("09:05"))).toBe("not due");
+    expect(await outbox()).toEqual([]);
+  });
+});

@@ -512,6 +512,19 @@ export const checkReportItem = (reportId: string, taskId: string, checked = true
 export const sendBackReportItem = (reportId: string, taskId: string, why: string) =>
   act("sendBackReportItem", [reportId, taskId, why], "Sent back to In progress", inReport(reportId, taskId, { outcome: "sent_back", outcomeNote: why.trim() }));
 
+// The daily task digest in the team's channel (see server/digest.ts).
+export const setDigest = (patch: { enabled?: boolean; channelId?: string | null; postAs?: string | null; onlyPeople?: string[] }, said?: string) =>
+  act("setDigest", [patch], said, (s) => ({
+    ...s,
+    digest: {
+      ...s.digest,
+      ...(patch.enabled !== undefined && { enabled: patch.enabled }),
+      ...(patch.postAs !== undefined && { postAs: patch.postAs }),
+      ...(patch.onlyPeople !== undefined && { onlyPeople: patch.onlyPeople }),
+    },
+  }));
+export const postDigestNow = () => act("postDigestNow", [], app?.state.sendingEnabled ? "Digest posted" : "Digest queued. Sending is switched off, so it waits in the outbox.");
+
 // The review, shared by the team.
 const outOfReview = (ids: string[]) => (s: AppState): AppState => ({ ...s, review: s.review.filter((g) => !ids.includes(g.id)) });
 export const acceptReview = (id: string, input?: Partial<TicketInput>) => act("acceptSuggestion", input ? [id, input] : [id], "Ticket made", outOfReview([id]));

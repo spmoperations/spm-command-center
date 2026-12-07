@@ -974,6 +974,13 @@ img.avatar { object-fit: cover; background: var(--surface-2); }
 .eod-why { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .eod-why .f { min-width: 220px; }
 .eod-pick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* Chasing open tasks: Copy reminder on the board (components/Chase.tsx) and the daily digest in Settings. */
+.tk-person-head .chase-btn { margin-left: auto; padding: 4px 10px; font-size: 13px; }
+.digest-preview { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; max-height: 22em; overflow: auto; }
+.digest-people { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.digest-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.digest-body { padding: 0 16px 16px; display: grid; gap: 12px; }
+.digest-row .tk-field { min-width: 220px; }
 .eod-pick input[type="date"] { width: auto; }
 .my-tabs { margin: 0 0 14px; }
 .eod-mine-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }

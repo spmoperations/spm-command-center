@@ -132,6 +132,16 @@ export async function teamUsers(db: Db): Promise<{ id: string; name: string }[]>
   return db.query<{ id: string; name: string }>(`select id, name from users where id in (${TEAM_USERS}) order by (id = $1) desc, created_at, id`, [TEAM]);
 }
 
+/** Everyone a ticket can be for, by TeamPerson id, with their Slack account when they have one: to tag them in a message about their tasks (see digest.ts). */
+export async function peopleSlack(db: Db): Promise<Map<string, { name: string; slackId: string | null }>> {
+  const users = await db.query<{ id: string; name: string; slack: string | null }>(`select u.id, u.name, ${LOGIN_SLACK} as slack from users u where u.id in (${TEAM_USERS})`, [TEAM]);
+  const members = await db.query<{ id: string; name: string; slack_user_id: string | null }>("select id, name, slack_user_id from team_members where owner_id = $1", [TEAM]);
+  return new Map([
+    ...users.map((u): [string, { name: string; slackId: string | null }] => [`user:${u.id}`, { name: u.name, slackId: u.slack }]),
+    ...members.map((m): [string, { name: string; slackId: string | null }] => [`member:${m.id}`, { name: m.name, slackId: m.slack_user_id }]),
+  ]);
+}
+
 /** Everyone a ticket can be for: the logins first, then the team list. */
 export async function teamPeople(db: Db): Promise<TeamPerson[]> {
   const users = await teamUsers(db);

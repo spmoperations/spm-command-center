@@ -493,6 +493,24 @@ export interface EodReport {
   items: EodItem[];
 }
 
+/** The daily task digest's settings, as Settings shows them (see server/digest.ts). */
+export interface DigestState {
+  /** Whether it goes out on its own at 9:00 Amsterdam time on weekdays. */
+  enabled: boolean;
+  channel: { id: string; name: string } | null;
+  /** The login whose Slack account posts it. */
+  postAs: string | null;
+  /** For a first test: only these people (TeamPerson ids); empty is everyone. */
+  onlyPeople: string[];
+  /** The last day (Amsterdam) it went out. */
+  lastDay: string | null;
+  /** How it would read if it went out now. */
+  preview: string;
+  /** The channels it can go to, and the logins with Slack connected that can post it. */
+  channels: { id: string; name: string }[];
+  posters: { id: string; name: string }[];
+}
+
 /** What a person sends for their day: the answers, and each task they finished or worked on with its proof. */
 export interface EodInput {
   day: string;
@@ -659,6 +677,8 @@ export interface AppState {
   repeats: RepeatingTask[];
   /** End-of-day reports of the last two weeks, and everyone on the team list who sends them (a task login). */
   eod: { reports: EodReport[]; people: { id: string; name: string }[] };
+  /** The daily task digest in the team's channel (see server/digest.ts). */
+  digest: DigestState;
   suggestions: Suggestion[];
   /** What the checks flagged across the team, waiting to be made a ticket or turned down. */
   review: ReviewItem[];
