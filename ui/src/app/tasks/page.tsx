@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Seg } from "@/components/bits";
-import { CopyReminder } from "@/components/Chase";
+import { SendReminder } from "@/components/Chase";
 import { RepeatsPanel } from "@/components/Repeats";
 import { reviewWaiting } from "@/core/review";
 import { assignable, LineChip, SourceBox, sourceApp, StatusPill, ticketName, TicketForm, Who } from "@/components/Tickets";
@@ -136,7 +136,7 @@ function PersonTickets({ personId, name, list, app, onOpen }: { personId: string
           {waiting > 0 && ` · ${waiting} waiting on someone`}
           {done.length > 0 && ` · ${done.length} done`}
         </span>
-        {name && (personId.startsWith("member:") || personId.startsWith("user:")) && <CopyReminder app={app} personId={personId} name={name} tasks={list} />}
+        {name && (personId.startsWith("member:") || personId.startsWith("user:")) && <SendReminder app={app} personId={personId} name={name} tasks={list} />}
       </div>
       {open.length > 0 ? (
         <ul className="tk-lines">
@@ -349,7 +349,7 @@ export default function TasksPage() {
             Repeating{state.repeats.length ? ` ${state.repeats.length}` : ""}
           </button>
           {who !== "all" && who !== "none" && (
-            <CopyReminder
+            <SendReminder
               app={app}
               personId={who}
               name={state.people.find((p) => p.id === who)?.name ?? "them"}

@@ -1,5 +1,7 @@
-// The daily task digest: set up in Settings, posted at 9:00 Amsterdam time on weekdays from the
-// chosen login's Slack account into the team's channel, once a day, through the outbox.
+// Chasing open tasks. Send reminder: one person's open tasks in a Slack direct message, from the
+// signed-in login's own account. The daily task digest: set up in Settings, posted at 9:00
+// Amsterdam time on weekdays from the chosen login's Slack account into the team's channel, once a
+// day, through the outbox.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { TicketInput } from "@/core/types";
 import type { Db } from "./db";
@@ -18,7 +20,10 @@ const refused = (who: string, type: string, ...args: unknown[]) =>
     (e: Error) => e.message,
   );
 const ticket = (input: Partial<TicketInput>): TicketInput => ({ title: "Cut the Harbor reel", description: "", assignee: "member:u_luis", client: "Harbor", due: "", status: "open", notify: [], ...input });
-const outbox = () => db.query<{ owner_id: string; target: string; to_name: string; body: string }>("select owner_id, target, to_name, body from outbox order by created_at, id");
+const outbox = () =>
+  db.query<{ owner_id: string; target: string; to_name: string; ctx: string; body: string; details: { blocks?: { text: { text: string } }[] } | null }>(
+    "select owner_id, target, to_name, ctx, body, details from outbox order by created_at, id",
+  );
 // Monday 12 Oct 2026, summer time: 9:00 in Amsterdam is 7:00 UTC.
 const monday = (hhmm: string) => new Date(`2026-10-12T${hhmm}:00+02:00`);
 
@@ -43,6 +48,52 @@ beforeEach(async () => {
 });
 afterEach(() => {
   delete process.env.SITE_URL;
+});
+
+describe("Send reminder", () => {
+  it("sends one person their open tasks on Slack, from the signed-in login's own account, and notes it on each task", async () => {
+    await act(alex, "sendReminder", "member:u_luis");
+    const [message, ...more] = await outbox();
+    expect(more).toEqual([]);
+    expect(message).toMatchObject({ owner_id: alex, target: "ULUIS", to_name: "Luis Ramos", ctx: "Direct message" });
+    expect(message.body).toMatch(/^Hey <@ULUIS>, quick check on your open tasks:\n\n1\. <https:\/\/cc\.example\/tasks\?task=SPM-\d+\|Cut the Harbor reel> \(Harbor\), due Thu, Oct 1 :warning: overdue\n2\. <[^|]+\|Write the hooks>, due Tue, Oct 20\n/);
+    expect(message.body).toContain("Can you reply per number with: done / new ETA / blocked (+ by what)?");
+    expect(message.body).not.toContain("Done already");
+    // Laid out, so Slack does not add a preview of each link; the same words.
+    expect(message.details?.blocks?.map((b) => b.text.text).join("\n")).toBe(message.body);
+    const history = await db.query<{ what: string; by_name: string }>(
+      "select e.what, e.by_name from ticket_events e join tasks t on t.id = e.task_id where t.delegated_to = 'u_luis' and e.what = 'Reminder sent on Slack' order by t.number",
+    );
+    expect(history).toEqual([
+      { what: "Reminder sent on Slack", by_name: "Alex" },
+      { what: "Reminder sent on Slack", by_name: "Alex" },
+    ]);
+  });
+
+  it("says why when it cannot be sent, and sends nothing", async () => {
+    // From Jeremy: he has not connected Slack in this test.
+    expect(await refused(OWNER_ID, "sendReminder", "member:u_luis")).toBe("Connect your own Slack first, on the Connections page: the reminder is sent from it.");
+    // Rene has no Slack account linked.
+    await act(alex, "createTicket", ticket({ title: "File the invoices", assignee: "member:u_rene" }));
+    expect(await refused(alex, "sendReminder", "member:u_rene")).toBe("Rene Park has no Slack account linked in Settings, so they cannot be sent a reminder.");
+    // Nothing open.
+    await db.run("update tasks set done = true where delegated_to = 'u_rene'");
+    expect(await refused(alex, "sendReminder", "member:u_rene")).toBe("Rene Park has no open tasks.");
+    // Nobody reminds themselves.
+    await db.run("update users set slack_user_id = 'UALEX' where id = $1", [alex]);
+    expect(await refused(alex, "sendReminder", `user:${alex}`)).toBe("Alex is not sent reminders on Slack from your login.");
+    expect(await refused(alex, "sendReminder", "member:u_nobody")).toBe("That person is no longer on the team.");
+    expect(await outbox()).toEqual([]);
+  });
+
+  it("goes from Jeremy's own Slack when he sends it, to Alex too", async () => {
+    await db.run("insert into connections (owner_id, provider, secret, label, connected_at) values ($1, 'slack', $2, 'Jeremy', $3)", [OWNER_ID, seal("the-owner"), NOW]);
+    await db.run("update users set slack_user_id = 'UALEX' where id = $1", [alex]);
+    await act(OWNER_ID, "sendReminder", `user:${alex}`);
+    const [message] = await outbox();
+    expect(message).toMatchObject({ owner_id: OWNER_ID, target: "UALEX", to_name: "Alex" });
+    expect(message.body).toContain("|Book the studio> (Harbor), no due date, please add one");
+  });
 });
 
 describe("the daily task digest", () => {
@@ -79,6 +130,8 @@ describe("the daily task digest", () => {
     expect(message.body).toContain("|Cut the Harbor reel> (Harbor), due Thu, Oct 1 (overdue)");
     expect(message.body).toContain("*Alex* (1 open, 0 overdue)");
     expect(message.body).not.toContain("Done already");
+    // Laid out, so Slack does not add a preview of each task's link; the same words.
+    expect(message.details?.blocks?.map((b) => b.text.text).join("\n")).toBe(message.body);
     // Not on Saturday or Sunday.
     expect(await postDigest(db, new Date("2026-10-17T09:00:00+02:00"))).toBe("not due");
     expect(await outbox()).toHaveLength(1);

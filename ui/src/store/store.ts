@@ -512,7 +512,7 @@ export const checkReportItem = (reportId: string, taskId: string, checked = true
 export const sendBackReportItem = (reportId: string, taskId: string, why: string) =>
   act("sendBackReportItem", [reportId, taskId, why], "Sent back to In progress", inReport(reportId, taskId, { outcome: "sent_back", outcomeNote: why.trim() }));
 
-// The daily task digest in the team's channel (see server/digest.ts).
+// Chasing open tasks: a reminder to one person, and the daily digest in the team's channel (see server/digest.ts).
 export const setDigest = (patch: { enabled?: boolean; channelId?: string | null; postAs?: string | null; onlyPeople?: string[] }, said?: string) =>
   act("setDigest", [patch], said, (s) => ({
     ...s,
@@ -523,6 +523,9 @@ export const setDigest = (patch: { enabled?: boolean; channelId?: string | null;
       ...(patch.onlyPeople !== undefined && { onlyPeople: patch.onlyPeople }),
     },
   }));
+/** Sends one person a Slack message with all their open tasks, from the signed-in login's own Slack (see server/digest.ts). */
+export const sendReminder = (personId: string, name: string) =>
+  act("sendReminder", [personId], app?.state.sendingEnabled ? `Reminder sent to ${name} on Slack` : `Reminder for ${name} queued. Sending is switched off, so it waits in the outbox.`);
 export const postDigestNow = () => act("postDigestNow", [], app?.state.sendingEnabled ? "Digest posted" : "Digest queued. Sending is switched off, so it waits in the outbox.");
 
 // The review, shared by the team.

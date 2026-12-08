@@ -1,52 +1,39 @@
 "use client";
 
-// "Copy reminder" on the board (see core/chase.ts): one click copies a message for one person
-// with all their open tasks, overdue first, each title linking back to the task, ready to paste
-// in Slack. Copied as text and as HTML, so Slack keeps the links when it is pasted there.
+// "Send reminder" on the board (see server/digest.ts): one click, and one person is sent a Slack
+// direct message with all their open tasks, overdue first, each title linking back to the task.
+// It goes from the Slack account of whoever is signed in: Alex's when Alex clicks it, Jeremy's
+// when Jeremy does.
 
-import { reminderMessage, type ChaseTask } from "@/core/chase";
 import type { Task } from "@/core/types";
-import { toast, type App } from "@/store/store";
-import { ticketName } from "./Tickets";
+import { sendReminder, type App } from "@/store/store";
 
-/** The name a person goes by in Slack, for the @ at the start: their linked Slack account's, else their name. */
-function slackName(app: App, personId: string, name: string): string {
-  if (!personId.startsWith("member:")) return name;
-  const person = app.state.team.find((p) => p.id === personId.slice("member:".length));
-  const id = person?.slackUserId;
-  const account = id ? [...app.state.teamSlack, ...app.state.slackPeople].find((u) => u.id === id) : undefined;
-  return account?.name ?? person?.name ?? name;
+/** Why the reminder cannot be sent from this login, or null when it can. */
+function cannotSend(app: App, personId: string, name: string): string | null {
+  if (!app.state.connections.slack.connected) return "Connect your own Slack first, on the Connections page: the reminder is sent from it.";
+  const person = app.state.people.find((p) => p.id === personId);
+  if (!person) return null;
+  if (person.notTold) return `${name} is not sent reminders on Slack from your login.`;
+  if (!person.slack) return `${name} has no Slack account linked in Settings, so they cannot be sent a reminder.`;
+  return null;
 }
 
-/** Copies the reminder for one person: `tasks` are theirs, of which only the open ones are listed. */
-export async function copyReminder(app: App, personId: string, name: string, tasks: Task[]): Promise<void> {
-  const open: ChaseTask[] = tasks
-    .filter((t) => !t.done)
-    .map((t) => {
-      const ticket = ticketName(t.number);
-      return { ticket, title: t.title, client: t.project, due: t.due, link: `${window.location.origin}/tasks?task=${encodeURIComponent(ticket)}` };
-    });
-  if (!open.length) return toast(`${name} has no open tasks.`);
-  const { text, html } = reminderMessage(slackName(app, personId, name), open, app.today);
-  try {
-    await navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([text], { type: "text/plain" }), "text/html": new Blob([html], { type: "text/html" }) })]);
-  } catch {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      return toast("This browser did not allow copying. Try again, or use another browser.");
-    }
-  }
-  toast(`Reminder for ${name} copied: ${open.length} open ${open.length === 1 ? "task" : "tasks"}. Paste it in Slack.`);
-}
-
-/** The button, for one person's open tasks. */
-export function CopyReminder({ app, personId, name, tasks, label = "Copy reminder" }: { app: App; personId: string; name: string; tasks: Task[]; label?: string }) {
+/** The button, for one person's tasks: `tasks` are theirs, of which the open ones are sent. */
+export function SendReminder({ app, personId, name, tasks }: { app: App; personId: string; name: string; tasks: Task[] }) {
   const open = tasks.filter((t) => !t.done).length;
   if (!open) return null;
+  const why = cannotSend(app, personId, name);
+  const what = `${open} open ${open === 1 ? "task" : "tasks"}`;
   return (
-    <button className="btn chase-btn" title={`Copy a Slack message for ${name} with their ${open} open ${open === 1 ? "task" : "tasks"}`} onClick={() => void copyReminder(app, personId, name, tasks)}>
-      {label}
+    <button
+      className="btn chase-btn"
+      disabled={why !== null}
+      title={why ?? `Send ${name} a Slack message from your own account with their ${what}`}
+      onClick={() => {
+        if (window.confirm(`Send ${name} a reminder of their ${what} on Slack, from your own account?`)) void sendReminder(personId, name);
+      }}
+    >
+      Send reminder
     </button>
   );
 }

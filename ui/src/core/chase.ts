@@ -1,11 +1,12 @@
-// Chasing open tasks (see server/digest.ts): the "Copy reminder" message for one person, copied
-// from the board, and the daily 9:00 digest posted in the team's channel. Shared by the page and
-// the server. Plain code: no AI.
+// Chasing open tasks (see server/digest.ts): the reminder one person is sent on Slack from the
+// board ("Send reminder"), and the daily 9:00 digest posted in the team's channel. Plain code: no AI.
 
 import { parseDay } from "./dates";
 
 /** One open task, as a reminder lists it. */
 export interface ChaseTask {
+  /** The task's id, for its history. */
+  id?: string;
   /** Its name on the board, such as SPM-12. */
   ticket: string;
   title: string;
@@ -60,27 +61,27 @@ function dueWords(t: ChaseTask, today: string): string {
 }
 const clientWords = (t: ChaseTask) => (t.client ? ` (${t.client})` : "");
 
-const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** Text a Slack message may not hold as it is. */
+const slackSafe = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** A task's title, linking to the task in Slack when it has a link. */
+const linkedTitle = (t: ChaseTask) => (t.link ? `<${t.link}|${slackSafe(t.title).replace(/\|/g, "/")}>` : slackSafe(t.title));
 
 /**
- * The reminder for one person, to paste into Slack: their open tasks, numbered, overdue first,
- * each title linking to the task. As plain text, and as HTML, which keeps the links when pasted.
+ * The reminder for one person, sent to them on Slack as a direct message from whoever clicks
+ * "Send reminder" (see server/digest.ts): their open tasks, numbered, overdue first, each title
+ * linking to the task. `tag` is how they are tagged, such as "<@U123>".
  */
-export function reminderMessage(handle: string, tasks: ChaseTask[], today: string): { text: string; html: string } {
+export function reminderMessage(tag: string, tasks: ChaseTask[], today: string): string {
   const list = chaseOrder(tasks, today);
-  const head = `Hey @${handle}, quick check on your open tasks:`;
-  const foot = ["Can you reply per number with: done / new ETA / blocked (+ by what)?", "Thanks!"];
-  const text = [head, "", ...list.map((t, k) => `${k + 1}. ${t.title}${clientWords(t)}${dueWords(t, today)} ${t.link}`), "", ...foot].join("\n");
-  const html = [
-    `<p>${escapeHtml(head)}</p>`,
-    `<ol>${list.map((t) => `<li><a href="${escapeHtml(t.link)}">${escapeHtml(t.title)}</a>${escapeHtml(clientWords(t) + dueWords(t, today))}</li>`).join("")}</ol>`,
-    ...foot.map((line) => `<p>${escapeHtml(line)}</p>`),
-  ].join("");
-  return { text, html };
+  return [
+    `Hey ${tag}, quick check on your open tasks:`,
+    "",
+    ...list.map((t, k) => `${k + 1}. ${linkedTitle(t)}${slackSafe(clientWords(t))}${dueWords(t, today)}`),
+    "",
+    "Can you reply per number with: done / new ETA / blocked (+ by what)?",
+    "Thanks!",
+  ].join("\n");
 }
-
-/** Text a Slack message link may not hold as it is. */
-const slackSafe = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
  * The daily digest, as one Slack message: everyone with open tasks, tagged, with their tasks,
@@ -93,8 +94,7 @@ export function digestMessage(people: ChasePerson[], today: string): string {
     const list = chaseOrder(p.tasks, today);
     const overdue = list.filter((t) => isOverdueOn(t, today)).length;
     const who = p.slackId ? `<@${p.slackId}>` : `*${slackSafe(p.name)}*`;
-    const title = (t: ChaseTask) => (t.link ? `<${t.link}|${slackSafe(t.title).replace(/\|/g, "/")}>` : slackSafe(t.title));
-    const lines = list.map((t) => `• ${isOverdueOn(t, today) ? ":warning: " : ""}${title(t)}${slackSafe(clientWords(t))}${dueWords(t, today).replace(" :warning: overdue", " (overdue)")}`);
+    const lines = list.map((t) => `• ${isOverdueOn(t, today) ? ":warning: " : ""}${linkedTitle(t)}${slackSafe(clientWords(t))}${dueWords(t, today).replace(" :warning: overdue", " (overdue)")}`);
     return [`${who} (${list.length} open, ${overdue} overdue)`, ...lines].join("\n");
   });
   return ["Good morning team :sunny: Open tasks for today:", "", blocks.join("\n\n"), "", "Please reply in the thread per task: done / new ETA / blocked."].join("\n");

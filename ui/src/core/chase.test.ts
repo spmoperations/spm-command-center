@@ -1,4 +1,4 @@
-// Chasing open tasks: the order, the Copy reminder message, and the daily digest's words and timing.
+// Chasing open tasks: the order, the reminder sent on Slack, and the daily digest's words and timing.
 import { describe, expect, it } from "vitest";
 import { chaseOrder, digestIsDue, digestMessage, inAmsterdam, reminderMessage, type ChaseTask } from "./chase";
 
@@ -11,22 +11,22 @@ describe("chasing open tasks", () => {
     expect(chaseOrder(list, TODAY).map((t) => t.title)).toEqual(["Late", "Later late", "Today", "Next week", "No date"]);
   });
 
-  it("writes the reminder for one person: numbered, client, due, overdue marked, a date asked for, each title linked", () => {
-    const { text, html } = reminderMessage("Maya", [task("SPM-7", "Cut the reel", "2026-12-09", "Harbor"), task("SPM-8", "Fix the hook", "2026-12-02"), task("SPM-9", "Send the deck", "")], TODAY);
+  it("writes the reminder for one person: tagged, numbered, client, due, overdue marked, a date asked for, each title linked", () => {
+    const text = reminderMessage("<@UMAYA>", [task("SPM-7", "Cut the reel", "2026-12-09", "Harbor"), task("SPM-8", "Fix the hook", "2026-12-02"), task("SPM-9", "Send | the deck", "")], TODAY);
     expect(text).toBe(
       [
-        "Hey @Maya, quick check on your open tasks:",
+        "Hey <@UMAYA>, quick check on your open tasks:",
         "",
-        "1. Fix the hook, due Wed, Dec 2 :warning: overdue https://cc.example/tasks?task=SPM-8",
-        "2. Cut the reel (Harbor), due Wed, Dec 9 https://cc.example/tasks?task=SPM-7",
-        "3. Send the deck, no due date, please add one https://cc.example/tasks?task=SPM-9",
+        "1. <https://cc.example/tasks?task=SPM-8|Fix the hook>, due Wed, Dec 2 :warning: overdue",
+        "2. <https://cc.example/tasks?task=SPM-7|Cut the reel> (Harbor), due Wed, Dec 9",
+        "3. <https://cc.example/tasks?task=SPM-9|Send / the deck>, no due date, please add one",
         "",
         "Can you reply per number with: done / new ETA / blocked (+ by what)?",
         "Thanks!",
       ].join("\n"),
     );
-    expect(html).toContain('<ol><li><a href="https://cc.example/tasks?task=SPM-8">Fix the hook</a>, due Wed, Dec 2 :warning: overdue</li>');
-    expect(reminderMessage("A & B", [task("SPM-1", "<b>x</b>", "")], TODAY).html).toContain("Hey @A &amp; B");
+    // What Slack would read as its own codes is written out.
+    expect(reminderMessage("<@U1>", [{ ...task("SPM-1", "<b>R&D</b>", "", "A<B"), link: "" }], TODAY)).toContain("1. &lt;b&gt;R&amp;D&lt;/b&gt; (A&lt;B), no due date");
   });
 
   it("writes the digest: everyone with open tasks tagged, counts, overdue first and marked, replies in the thread", () => {
