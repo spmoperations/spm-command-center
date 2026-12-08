@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { TicketInput } from "@/core/types";
 import type { Db } from "./db";
 import { openTasksByPerson, postDigest } from "./digest";
+import { sendsNowFrom } from "./send-now";
 import { applyAction, loadState, OWNER_ID } from "./repo";
 import { seal } from "./secrets";
 import { NOW, reset, seed, testDb } from "./testing";
@@ -84,6 +85,15 @@ describe("Send reminder", () => {
     expect(await refused(alex, "sendReminder", `user:${alex}`)).toBe("Alex is not sent reminders on Slack from your login.");
     expect(await refused(alex, "sendReminder", "member:u_nobody")).toBe("That person is no longer on the team.");
     expect(await outbox()).toEqual([]);
+  });
+
+  it("goes out straight after the click, from the sender's outbox, as Post now does from the digest's poster", async () => {
+    expect(await sendsNowFrom(db, "sendReminder", alex)).toBe(alex);
+    expect(await sendsNowFrom(db, "delegateTask", OWNER_ID)).toBe(OWNER_ID);
+    expect(await sendsNowFrom(db, "postDigestNow", OWNER_ID)).toBeNull();
+    await act(alex, "setDigest", { channelId: "C_TASKS", postAs: alex });
+    expect(await sendsNowFrom(db, "postDigestNow", OWNER_ID)).toBe(alex);
+    expect(await sendsNowFrom(db, "setDigest", alex)).toBeNull();
   });
 
   it("goes from Jeremy's own Slack when he sends it, to Alex too", async () => {

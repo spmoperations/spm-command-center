@@ -55,6 +55,11 @@ export async function openTasksByPerson(db: Db, only: string[] = []): Promise<Ch
   return [...people.values()];
 }
 
+/** The login whose Slack account posts the digest, or null while none is picked. */
+export async function digestPoster(db: Db): Promise<string | null> {
+  return (await settingsOf(db)).post_as;
+}
+
 /** The digest's settings for Settings, with how it would read now, the channels it can go to and the logins that can post it. */
 export async function digestState(db: Db, now = new Date()): Promise<DigestState> {
   const s = await settingsOf(db);
