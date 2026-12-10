@@ -8,9 +8,10 @@ img { max-width: 100%; }
   --ink: #121722; --muted: #5B6474; --accent: #3346D3; --accent-soft: #E3E6FB;
   --good: #17804F; --good-soft: #DDF1E6; --warn: #9A6200; --warn-soft: #F8ECD2; --bad: #C23B22; --bad-soft: #F9E1DB;
   --slack: #7A3E7A; --tg: #1F6FB2; --gmail: #B3261E;
-  --f-display: var(--font-display), "Avenir Next", system-ui, sans-serif;
-  --f-body: var(--font-body), "Helvetica Neue", system-ui, sans-serif;
-  --f-mono: var(--font-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  /* Accented letters first: that file holds nothing else, and the plain one ends in a stand-in that has them all. */
+  --f-display: var(--font-display-accents), var(--font-display), "Avenir Next", system-ui, sans-serif;
+  --f-body: var(--font-body-accents), var(--font-body), "Helvetica Neue", system-ui, sans-serif;
+  --f-mono: var(--font-mono-accents), var(--font-mono), ui-monospace, "SF Mono", Menlo, monospace;
   --r: 10px;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {

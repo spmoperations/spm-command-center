@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
-import { Bricolage_Grotesque, Instrument_Sans, JetBrains_Mono } from "next/font/google";
 import { Shell } from "@/components/Shell";
+import { body, bodyAccents, display, displayAccents, mono, monoAccents } from "./fonts";
 import "./globals.css";
 
-const display = Bricolage_Grotesque({ variable: "--font-display", subsets: ["latin"], weight: ["500", "700"] });
-const body = Instrument_Sans({ variable: "--font-body", subsets: ["latin"], weight: ["400", "500", "600"] });
-const mono = JetBrains_Mono({ variable: "--font-mono", subsets: ["latin"], weight: ["400", "600"] });
+const FONTS = [display, displayAccents, body, bodyAccents, mono, monoAccents].map((font) => font.variable).join(" ");
 
 export const metadata: Metadata = {
   title: "SPM Command Center",
@@ -19,7 +17,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     // The theme chosen with the header's button is put on <html> before the page draws, so it
     // never flashes the other one. React leaves that attribute alone.
-    <html lang="en" className={`${display.variable} ${body.variable} ${mono.variable}`} suppressHydrationWarning>
+    <html lang="en" className={FONTS} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
