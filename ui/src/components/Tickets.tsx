@@ -5,6 +5,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Combo } from "@/components/Combo";
 import { Avatar } from "@/components/MessageText";
+import { Popup } from "@/components/Popup";
 import { PRIORITIES, PRIORITY_NAME, TASK_LINE_NAME, TASK_LINES, TICKET_PREFIX, TICKET_STATUS_NAME, TICKET_STATUSES } from "@/core/config";
 import { addClient } from "@/store/store";
 import type { AppState, SourceNote, TaskLine, TeamPerson, TicketInput, TicketStatus } from "@/core/types";
@@ -23,6 +24,13 @@ export const sourceApp = (note: SourceNote | null | undefined) => note?.label.sp
 
 /** Agency, Consulting or Sales on a ticket or a review card, each in its own color. */
 export const LineChip = ({ line }: { line: TaskLine }) => <span className={`chip line-${line}`}>{TASK_LINE_NAME[line]}</span>;
+
+/** Who a ticket is for outside the team, whom the person it is assigned to follows up with. */
+export const OutsideChip = ({ name }: { name: string }) => (
+  <span className="chip tk-outside" title={`${name} is not on the team: whoever this is assigned to follows up with them`}>
+    For {name}
+  </span>
+);
 
 export function StatusPill({ status }: { status: TicketStatus }) {
   return <span className={`pill tk-${status}`}>{TICKET_STATUS_NAME[status]}</span>;
@@ -52,6 +60,12 @@ export function assignable(state: AppState): Assignable[] {
       .map((u) => ({ id: `slack:${u.id}`, name: u.name, role: "", login: false, slack: true, telegram: false, group: "Slack" })),
     ...[...telegram].filter(([id]) => !onTelegram.has(id)).map(([id, name]) => ({ id: `telegram:${id}`, name, role: "", login: false, slack: false, telegram: true, group: "Telegram" })),
   ];
+}
+
+/** What picking `assignee` changes: how they are told, and, when they are the very person it was for outside the team, nobody is left to follow up with. */
+export function given(people: Assignable[], assignee: string | null, outside = ""): Pick<TicketInput, "assignee" | "notify" | "outside"> {
+  const name = people.find((p) => p.id === assignee)?.name.trim().toLowerCase();
+  return { assignee, notify: defaultNotify(people, assignee), outside: name && name === outside.trim().toLowerCase() ? "" : outside };
 }
 
 /** The name of whoever a ticket is for, and what they are: "Jeremy Moser", "Luis Ramos (team list)". */
@@ -308,25 +322,19 @@ export function TicketForm({
   assigned?: boolean;
   fromChat?: TaskLine | null;
 }) {
-  const [t, setT] = useState<TicketInput>({
-    ...initial,
-    notify: initial.notify ?? defaultNotify(people, initial.assignee),
-  });
+  // As it was when the form opened: the page behind it goes on being refreshed.
+  const [start] = useState<TicketInput>(() => ({ ...initial, notify: initial.notify ?? defaultNotify(people, initial.assignee) }));
+  const [t, setT] = useState<TicketInput>(start);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<TicketInput>) => setT((x) => ({ ...x, ...patch }));
-  useEffect(() => {
-    const close = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [onCancel]);
+  const changed = (Object.keys(t) as (keyof TicketInput)[]).some((k) => JSON.stringify(t[k] ?? null) !== JSON.stringify(start[k] ?? null));
   return (
-    <div className="cal-modal" role="presentation" onClick={onCancel}>
+    <Popup onClose={onCancel} unsaved={changed} busy={busy}>
       <form
         className="panel tk-form"
         role="dialog"
         aria-modal="true"
         aria-label={heading}
-        onClick={(e) => e.stopPropagation()}
         onSubmit={async (e) => {
           e.preventDefault();
           if (!t.title.trim()) return;
@@ -348,7 +356,7 @@ export function TicketForm({
         <div className="tk-grid">
           <label className="tk-field">
             <span className="label">Assigned to: whose task it is</span>
-            <PersonPicker people={people} value={t.assignee} onChange={(assignee) => set({ assignee, notify: defaultNotify(people, assignee) })} />
+            <PersonPicker people={people} value={t.assignee} onChange={(assignee) => set(given(people, assignee, t.outside))} />
           </label>
           <div className="tk-field">
             <span className="label">Client</span>
@@ -389,8 +397,17 @@ export function TicketForm({
               ))}
             </select>
           </label>
+          <label className="tk-field tk-wide">
+            <span className="label">For someone outside the team (optional)</span>
+            <input className="f" value={t.outside ?? ""} maxLength={120} placeholder="Their name, such as a client's own person" onChange={(e) => set({ outside: e.target.value })} />
+            {t.outside?.trim() && (
+              <span className="muted tk-hint">
+                {people.find((p) => p.id === t.assignee)?.name ?? "Whoever it is assigned to"} has the task and follows up with {t.outside.trim()}, who is not messaged.
+              </span>
+            )}
+          </label>
         </div>
-        {(!assigned || t.assignee !== initial.assignee) && <NotifyChoice people={people} assignee={t.assignee} value={t.notify ?? []} onChange={(notify) => set({ notify })} />}
+        {(!assigned || t.assignee !== start.assignee) && <NotifyChoice people={people} assignee={t.assignee} value={t.notify ?? []} onChange={(notify) => set({ notify })} />}
         {children}
         <div className="tk-form-foot">
           <button type="button" className="btn" onClick={onCancel}>
@@ -401,6 +418,6 @@ export function TicketForm({
           </button>
         </div>
       </form>
-    </div>
+    </Popup>
   );
 }

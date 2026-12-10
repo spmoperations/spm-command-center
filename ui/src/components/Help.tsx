@@ -294,10 +294,16 @@ const GUIDES: Record<string, Guide> = {
       {
         head: "Who it is for, and the client",
         body: (
-          <p>
-            Type a name: anyone with a Command Center login, anyone on the team list, anyone in Slack, or anyone in your Telegram chats. The client is a tag: pick one, or type a new client and press
-            Enter to keep it for next time.
-          </p>
+          <>
+            <p>
+              Type a name: anyone with a Command Center login, anyone on the team list, anyone in Slack, or anyone in your Telegram chats. The client is a tag: pick one, or type a new client and press
+              Enter to keep it for next time.
+            </p>
+            <p>
+              When a call names someone who is not on the team, such as a client&apos;s own person, the task goes to Alex, marked <em>For</em> with their name, to follow up with them. They are not messaged or
+              added to the team list.
+            </p>
+          </>
         ),
       },
       { head: "How someone is told", body: TOLD },
@@ -323,6 +329,9 @@ const GUIDES: Record<string, Guide> = {
             </li>
             <li>Show everyone&apos;s tasks, yours, or one person&apos;s, and one client&apos;s.</li>
             <li>Click a task to change anything about it, read the line it came from with a link to the original, see the messages sent about it, and its history.</li>
+            <li>
+              A task for someone outside the team: give it to whoever follows up, and type the other person&apos;s name under <em>For someone outside the team</em>. It shows on the task and in reminders.
+            </li>
             <li>
               <strong>+ New task</strong> adds one by hand, for anyone, with a client and a due date.
             </li>

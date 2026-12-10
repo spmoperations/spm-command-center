@@ -10,7 +10,7 @@ import { Seg } from "@/components/bits";
 import { SendReminder } from "@/components/Chase";
 import { RepeatsPanel } from "@/components/Repeats";
 import { reviewWaiting } from "@/core/review";
-import { assignable, LineChip, SourceBox, sourceApp, StatusPill, ticketName, TicketForm, Who } from "@/components/Tickets";
+import { assignable, LineChip, OutsideChip, SourceBox, sourceApp, StatusPill, ticketName, TicketForm, Who } from "@/components/Tickets";
 import { conversationPage, PERSONAL_SIDE, MODE_NAME, TASK_LINE_NAME, TASK_LINES, TICKET_STATUS_NAME, TICKET_STATUSES } from "@/core/config";
 import { dueLabel, isOverdue, soonestDue, stamp } from "@/core/dates";
 import { lineOf } from "@/core/delegation";
@@ -48,12 +48,13 @@ const asInput = (t: Task): TicketInput => ({
   pri: t.pri,
   notify: [],
   line: t.line ?? null,
+  outside: t.outside ?? "",
 });
 
 /** Only what was changed goes to the server, so the history says just that. */
 function changes(before: TicketInput, after: TicketInput): Partial<TicketInput> {
   const patch: Partial<TicketInput> = {};
-  for (const key of ["title", "description", "client", "due", "status", "pri", "line"] as const) if (after[key] !== before[key]) Object.assign(patch, { [key]: after[key] });
+  for (const key of ["title", "description", "client", "due", "status", "pri", "line", "outside"] as const) if (after[key] !== before[key]) Object.assign(patch, { [key]: after[key] });
   if (after.assignee !== before.assignee)
     Object.assign(patch, {
       assignee: after.assignee,
@@ -91,6 +92,7 @@ function TicketCard({ t, app, onOpen }: { t: Task; app: App; onOpen(): void }) {
       </div>
       <div className="tk-for">
         <span className="muted">Assigned to</span> <Who name={holderOf(t)} />
+        {t.outside && <OutsideChip name={t.outside} />}
       </div>
       <div className="tk-foot">
         <span className="muted">{sourceApp(t.source)}</span>
@@ -112,6 +114,7 @@ function TicketLine({ t, app, onOpen }: { t: Task; app: App; onOpen(): void }) {
       </button>
       {lineOf(t) && <LineChip line={lineOf(t)!} />}
       {t.project && <span className="chip">{t.project}</span>}
+      {t.outside && <OutsideChip name={t.outside} />}
       <StatusSelect t={t} />
       <span className={`due ${t.done ? "" : due.tone}`}>{t.done ? "Done" : due.text}</span>
       <span className="muted tk-from">{sourceApp(t.source)}</span>
@@ -190,7 +193,8 @@ function ByPerson({ tickets, app, onOpen }: { tickets: Task[]; app: App; onOpen(
 function TicketDetail({ t, app, onClose }: { t: Task; app: App; onClose(): void }) {
   const { state, now } = app;
   const told = state.outbox.filter((o) => o.taskId === t.id);
-  const before = asInput(t);
+  // As it was when it was opened, so only what is changed here is saved, whatever anyone else changes meanwhile.
+  const [before] = useState(() => asInput(t));
   return (
     <TicketForm
       heading={`${ticketName(t.number)} · ${t.title}`}

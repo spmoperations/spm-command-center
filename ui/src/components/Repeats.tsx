@@ -4,12 +4,13 @@
 // same person, at 6:00 CET, and they are told on Slack each time (see server/repeats.ts). Listed
 // in a panel above the board, and set up or changed in a form like a ticket's.
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { PRIORITIES, PRIORITY_NAME, TASK_LINE_NAME, TASK_LINES } from "@/core/config";
 import { daysName, inRepeatZone, nextRepeatDay, REPEAT_TIME_NAME, WEEKDAY_SHORT, WEEKDAYS } from "@/core/repeats";
 import { shortDate } from "@/core/dates";
 import type { RepeatingTask, RepeatInput, TaskLine } from "@/core/types";
 import { addRepeat, editRepeat, pauseRepeat, removeRepeat, type App } from "@/store/store";
+import { Popup } from "./Popup";
 import { assignable, ClientPicker, defaultNotify, LineChip, NotifyChoice, PersonPicker, StatusPill, ticketName, whose, type Assignable } from "./Tickets";
 
 /** "Mon and Thu", "every day". */
@@ -31,27 +32,22 @@ function nextName(r: RepeatingTask, now: Date): string | null {
 
 function RepeatForm({ app, initial, heading, submit, onSubmit, onCancel }: { app: App; initial: RepeatInput; heading: string; submit: string; onSubmit(input: RepeatInput): Promise<boolean>; onCancel(): void }) {
   const people: Assignable[] = assignable(app.state);
-  const [r, setR] = useState<RepeatInput>(initial);
+  const [start] = useState<RepeatInput>(initial);
+  const [r, setR] = useState<RepeatInput>(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<RepeatInput>) => {
     setR((x) => ({ ...x, ...patch }));
     setError(null);
   };
-  useEffect(() => {
-    const close = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [onCancel]);
   const flipDay = (d: number) => set({ days: r.days.includes(d) ? r.days.filter((x) => x !== d) : [...r.days, d].sort((a, b) => a - b) });
   return (
-    <div className="cal-modal" role="presentation" onClick={onCancel}>
+    <Popup onClose={onCancel} unsaved={JSON.stringify(r) !== JSON.stringify(start)} busy={busy}>
       <form
         className="panel tk-form"
         role="dialog"
         aria-modal="true"
         aria-label={heading}
-        onClick={(e) => e.stopPropagation()}
         onSubmit={async (e) => {
           e.preventDefault();
           if (!r.title.trim()) return;
@@ -131,7 +127,7 @@ function RepeatForm({ app, initial, heading, submit, onSubmit, onCancel }: { app
           </button>
         </div>
       </form>
-    </div>
+    </Popup>
   );
 }
 

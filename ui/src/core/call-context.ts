@@ -73,8 +73,22 @@ export function shortTitle(text: string, most = 160): string {
   return `${(atWord > most / 2 ? cut.slice(0, atWord) : cut).replace(/[\s,;:/–-]+$/, "")}…`;
 }
 
-/** Fathom's line is kept as the title up to this long; past it, the short title written from the call is used (see jobs/call-context). */
-export const LONG_TITLE = 80;
+/** The most of a title written from the call (see jobs/call-context): it is asked for shorter, and cut here if it runs on. */
+export const MOST_TITLE_CHARS = 80;
+
+/** Fathom's shorthand, and the words for it. */
+const SHORTHAND: [RegExp, string][] = [
+  [/\bw\/o\b\s*/gi, "without "],
+  [/\bw\/\s*/gi, "with "],
+  [/\bb\/c\b/gi, "because"],
+  [/\bf\/u\b/gi, "follow up"],
+  [/(\S)\s+re:\s*/gi, "$1 about "],
+  [/(\d+)-wks?\b/gi, "$1-week"],
+  [/\breqs\b/gi, "requirements"],
+];
+
+/** An action item with Fathom's shorthand written out: the title a task has until one is written from the call, and where none can be. */
+export const plainTitle = (text: string) => SHORTHAND.reduce((t, [short, full]) => t.replace(short, full), text).replace(/\s+/g, " ").trim();
 
 /** What the AI wrote for one action item. */
 export interface Writeup {

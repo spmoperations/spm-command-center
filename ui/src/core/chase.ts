@@ -1,5 +1,6 @@
 // Chasing open tasks (see server/digest.ts): the reminder one person is sent on Slack from the
-// board ("Send reminder"), and the daily 9:00 digest posted in the team's channel. Plain code: no AI.
+// board ("Send reminder"), and the daily 9:00 digest posted in the team's channel: a short message
+// with everyone's counts, and each person's tasks in its thread. Plain code: no AI.
 
 import { parseDay } from "./dates";
 
@@ -11,6 +12,8 @@ export interface ChaseTask {
   ticket: string;
   title: string;
   client: string;
+  /** Who it is for outside the team, whom the person with the task follows up with. "" for nobody. */
+  outside?: string;
   /** YYYY-MM-DD, or "" for none. */
   due: string;
   /** The task on the dashboard. */
@@ -59,7 +62,9 @@ function dueWords(t: ChaseTask, today: string): string {
   if (!t.due) return ", no due date, please add one";
   return `, due ${dayName(t.due)}${isOverdueOn(t, today) ? " :warning: overdue" : ""}`;
 }
-const clientWords = (t: ChaseTask) => (t.client ? ` (${t.client})` : "");
+/** Its client, and who it is for outside the team: "Harbor", "for Rene Park". */
+const aboutWords = (t: ChaseTask) => [t.client, t.outside && `for ${t.outside}`].filter((w): w is string => Boolean(w));
+const clientWords = (t: ChaseTask) => (aboutWords(t).length ? ` (${aboutWords(t).join(", ")})` : "");
 
 /** Text a Slack message may not hold as it is. */
 const slackSafe = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -83,19 +88,54 @@ export function reminderMessage(tag: string, tasks: ChaseTask[], today: string):
   ].join("\n");
 }
 
-/**
- * The daily digest, as one Slack message: everyone with open tasks, tagged, with their tasks,
- * overdue first and marked. Nobody with open tasks: all clear.
- */
-export function digestMessage(people: ChasePerson[], today: string): string {
-  const busy = people.filter((p) => p.tasks.length > 0).sort((a, b) => a.name.localeCompare(b.name));
-  if (!busy.length) return "Good morning team :sunny: All clear :white_check_mark: Nobody has open tasks today.";
-  const blocks = busy.map((p) => {
-    const list = chaseOrder(p.tasks, today);
-    const overdue = list.filter((t) => isOverdueOn(t, today)).length;
-    const who = p.slackId ? `<@${p.slackId}>` : `*${slackSafe(p.name)}*`;
-    const lines = list.map((t) => `• ${isOverdueOn(t, today) ? ":warning: " : ""}${linkedTitle(t)}${slackSafe(clientWords(t))}${dueWords(t, today).replace(" :warning: overdue", " (overdue)")}`);
-    return [`${who} (${list.length} open, ${overdue} overdue)`, ...lines].join("\n");
+/** The daily digest: the message in the channel, and what goes in its thread, one message per person. */
+export interface DigestMessages {
+  summary: string;
+  thread: string[];
+}
+
+const counts = (list: ChaseTask[], today: string) => `${list.length} open, ${list.filter((t) => isOverdueOn(t, today)).length} overdue`;
+
+/** One person's message in the digest's thread: tagged, their tasks numbered under Overdue, Coming up and No due date, each with its client and date on a line of its own. */
+function personMessage(p: ChasePerson, today: string): string {
+  const list = chaseOrder(p.tasks, today);
+  const groups: [string, (t: ChaseTask) => boolean][] = [
+    [":warning: *Overdue*", (t) => isOverdueOn(t, today)],
+    ["*Coming up*", (t) => t.due !== "" && !isOverdueOn(t, today)],
+    ["*No due date, please add one*", (t) => !t.due],
+  ];
+  const shown = groups.flatMap(([heading, belongs]) => {
+    const tasks = list.filter(belongs);
+    if (!tasks.length) return [];
+    // Numbered through the whole list, so a reply can say "2 done".
+    const lines = tasks.map((t) => {
+      const facts = [...aboutWords(t).map(slackSafe), t.due && `due ${dayName(t.due)}`].filter(Boolean).join(" · ");
+      return `${list.indexOf(t) + 1}. ${linkedTitle(t)}${facts ? `\n\u2003\u2002${facts}` : ""}`;
+    });
+    return [[heading, ...lines].join("\n")];
   });
-  return ["Good morning team :sunny: Open tasks for today:", "", blocks.join("\n\n"), "", "Please reply in the thread per task: done / new ETA / blocked."].join("\n");
+  return [`${p.slackId ? `<@${p.slackId}>` : `*${slackSafe(p.name)}*`} · ${counts(list, today)}`, ...shown].join("\n\n");
+}
+
+/**
+ * The daily digest. In the channel: the day, and everyone with open tasks by name with how many
+ * are open and overdue, in the same order each day so two days are easy to compare. In its
+ * thread: each person's tasks, tagging them there, so each is notified once, next to their own
+ * list. Nobody with open tasks: all clear, and no thread.
+ */
+export function digestMessages(people: ChasePerson[], today: string): DigestMessages {
+  const busy = people.filter((p) => p.tasks.length > 0).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  if (!busy.length) return { summary: `Good morning team :sunny: All clear for ${dayName(today)} :white_check_mark: Nobody has open tasks.`, thread: [] };
+  const all = busy.flatMap((p) => p.tasks);
+  return {
+    summary: [
+      "Good morning team :sunny:",
+      `*Open tasks for today, ${dayName(today)}:* ${counts(all, today)}`,
+      "",
+      ...busy.map((p) => `• *${slackSafe(p.name)}*: ${counts(p.tasks, today)}`),
+      "",
+      "Everyone's tasks are in the thread. Please reply there per task: done / new ETA / blocked.",
+    ].join("\n"),
+    thread: busy.map((p) => personMessage(p, today)),
+  };
 }

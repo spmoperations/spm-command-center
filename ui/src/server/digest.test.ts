@@ -4,11 +4,14 @@
 // day, through the outbox.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { TicketInput } from "@/core/types";
+import { outboxSend } from "@/jobs/outbox";
+import type { JobContext } from "@/jobs/runner";
 import type { Db } from "./db";
 import { openTasksByPerson, postDigest } from "./digest";
 import { sendsNowFrom } from "./send-now";
 import { applyAction, loadState, OWNER_ID } from "./repo";
 import { seal } from "./secrets";
+import type { SlackClient } from "./slack";
 import { NOW, reset, seed, testDb } from "./testing";
 
 let db: Db;
@@ -22,8 +25,8 @@ const refused = (who: string, type: string, ...args: unknown[]) =>
   );
 const ticket = (input: Partial<TicketInput>): TicketInput => ({ title: "Cut the Harbor reel", description: "", assignee: "member:u_luis", client: "Harbor", due: "", status: "open", notify: [], ...input });
 const outbox = () =>
-  db.query<{ owner_id: string; target: string; to_name: string; ctx: string; body: string; details: { blocks?: { text: { text: string } }[] } | null }>(
-    "select owner_id, target, to_name, ctx, body, details from outbox order by created_at, id",
+  db.query<{ id: string; after_id: string | null; owner_id: string; target: string; to_name: string; ctx: string; body: string; details: { blocks?: { text: { text: string } }[] } | null }>(
+    "select id, after_id, owner_id, target, to_name, ctx, body, details from outbox order by created_at, id",
   );
 // Monday 12 Oct 2026, summer time: 9:00 in Amsterdam is 7:00 UTC.
 const monday = (hhmm: string) => new Date(`2026-10-12T${hhmm}:00+02:00`);
@@ -126,34 +129,66 @@ describe("the daily task digest", () => {
     const { digest } = await loadState(db, OWNER_ID, monday("08:00"));
     expect(digest).toMatchObject({ enabled: true, channel: { id: "C_TASKS", name: "spm-tasks" }, postAs: alex, onlyPeople: [], lastDay: null });
     expect(digest.posters.map((p) => p.name)).toEqual(["Alex"]);
-    expect(digest.preview).toMatch(/^Good morning team :sunny: Open tasks for today:/);
+    expect(digest.preview).toMatch(/^Good morning team :sunny:\n\*Open tasks for today, Mon, Oct 12:\* 3 open, 1 overdue\n/);
+    expect(digest.previewThread.map((t) => t.split("\n")[0])).toEqual(["*Alex* · 1 open, 0 overdue", "<@ULUIS> · 2 open, 1 overdue"]);
   });
 
-  it("posts at 9:00 Amsterdam time on a weekday, once, from the chosen login's Slack, in the channel", async () => {
+  it("posts at 9:00 Amsterdam time on a weekday, once, from the chosen login's Slack: the counts in the channel, each person's tasks in its thread", async () => {
     await act(alex, "setDigest", { channelId: "C_TASKS", postAs: alex, enabled: true });
     expect(await postDigest(db, monday("08:59"))).toBe("not due");
     expect(await postDigest(db, monday("09:00"))).toBe("posted");
     expect(await postDigest(db, monday("09:05"))).toBe("not due");
-    const [message] = await outbox();
-    expect(message).toMatchObject({ owner_id: alex, target: "C_TASKS", to_name: "#spm-tasks" });
-    expect(message.body).toContain("<@ULUIS> (2 open, 1 overdue)");
-    expect(message.body).toContain("|Cut the Harbor reel> (Harbor), due Thu, Oct 1 (overdue)");
-    expect(message.body).toContain("*Alex* (1 open, 0 overdue)");
-    expect(message.body).not.toContain("Done already");
+    const [message, ...thread] = await outbox();
+    expect(message).toMatchObject({ owner_id: alex, target: "C_TASKS", to_name: "#spm-tasks", after_id: null });
+    expect(message.body).toContain("• *Alex*: 1 open, 0 overdue\n• *Luis Ramos*: 2 open, 1 overdue");
+    expect(message.body).not.toContain("Harbor reel");
+    // In its thread: they wait for it, and go to the same channel from the same account.
+    expect(thread.map((t) => [t.owner_id, t.target, t.after_id, t.body.split("\n")[0]])).toEqual([
+      [alex, "C_TASKS", message.id, "*Alex* · 1 open, 0 overdue"],
+      [alex, "C_TASKS", message.id, "<@ULUIS> · 2 open, 1 overdue"],
+    ]);
+    expect(thread[1].body).toMatch(/:warning: \*Overdue\*\n1\. <[^|]+\|Cut the Harbor reel>\n\s+Harbor · due Thu, Oct 1\n\n\*Coming up\*\n2\. <[^|]+\|Write the hooks>\n\s+due Tue, Oct 20$/);
+    expect(thread[1].body).not.toContain("Done already");
     // Laid out, so Slack does not add a preview of each task's link; the same words.
-    expect(message.details?.blocks?.map((b) => b.text.text).join("\n")).toBe(message.body);
+    for (const m of [message, ...thread]) expect(m.details?.blocks?.map((b) => b.text.text).join("\n")).toBe(m.body);
     // Not on Saturday or Sunday.
     expect(await postDigest(db, new Date("2026-10-17T09:00:00+02:00"))).toBe("not due");
-    expect(await outbox()).toHaveLength(1);
+    expect(await outbox()).toHaveLength(3);
+  });
+
+  it("reaches Slack as one message in the channel with the rest in its thread, in order", async () => {
+    await act(alex, "setDigest", { channelId: "C_TASKS", postAs: alex, enabled: true });
+    await postDigest(db, monday("09:00"));
+    const posted: Record<string, unknown>[] = [];
+    const slack = {
+      call: async (method: string, args: Record<string, unknown>) => {
+        posted.push({ method, ...args });
+        return { ok: true, ts: `171.${posted.length}` };
+      },
+    } as unknown as SlackClient;
+    const before = process.env.SENDING_ENABLED;
+    process.env.SENDING_ENABLED = "true";
+    try {
+      await outboxSend({ db, ownerId: alex, now: monday("09:00").getTime(), cursor: {} } as JobContext, slack);
+    } finally {
+      if (before === undefined) delete process.env.SENDING_ENABLED;
+      else process.env.SENDING_ENABLED = before;
+    }
+    expect(posted.map((p) => [p.method, p.channel, p.thread_ts, p.unfurl_links, String(p.text).split("\n")[0]])).toEqual([
+      ["chat.postMessage", "C_TASKS", undefined, false, "Good morning team :sunny:"],
+      ["chat.postMessage", "C_TASKS", "171.1", false, "*Alex* · 1 open, 0 overdue"],
+      ["chat.postMessage", "C_TASKS", "171.1", false, "<@ULUIS> · 2 open, 1 overdue"],
+    ]);
   });
 
   it("for a first test, covers only the people picked, and Post now posts at once and counts for the day", async () => {
     await act(alex, "setDigest", { channelId: "C_TASKS", postAs: alex, onlyPeople: [`user:${alex}`, "not an id"] });
     expect((await loadState(db, OWNER_ID, now)).digest.onlyPeople).toEqual([`user:${alex}`]);
     await applyAction(db, "postDigestNow", [], alex, monday("08:00"));
-    const [message] = await outbox();
-    expect(message.body).toContain("*Alex* (1 open, 0 overdue)");
-    expect(message.body).not.toContain("ULUIS");
+    const [message, ...thread] = await outbox();
+    expect(message.body).toContain("*Alex*: 1 open, 0 overdue");
+    expect(message.body).not.toContain("Luis");
+    expect(thread.map((t) => t.body.split("\n")[0])).toEqual(["*Alex* · 1 open, 0 overdue"]);
     // Turned on that day: 9:00 does not post it again.
     await act(alex, "setDigest", { enabled: true });
     expect(await postDigest(db, monday("09:00"))).toBe("not due");

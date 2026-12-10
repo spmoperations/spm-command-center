@@ -151,10 +151,10 @@ describe("call write-ups", () => {
       ["fathom:1", "What to do: Do: Swap the hook on clip 1."],
       ["fathom:2", "Luis knows: use the new cut."],
     ]);
-    expect(await db.query("select by_user, by_name, what from ticket_events where task_id = $1 and what like 'Description%'", [tasks[0].id])).toEqual([{ by_user: null, by_name: "Command Center", what: "Description written from the call" }]);
+    expect(await db.query("select by_user, by_name, what from ticket_events where task_id = $1 and what like '%from the call'", [tasks[0].id])).toEqual([{ by_user: null, by_name: "Command Center", what: "Title and description written from the call" }]);
   });
 
-  it("gives a long Fathom line the short title written from the call, unless someone renamed the task", async () => {
+  it("gives every task the title written from the call with its description, unless someone renamed it", async () => {
     await call(1);
     await call(2);
     await call(3);
@@ -164,9 +164,9 @@ describe("call write-ups", () => {
     await applyAction(db, "acceptSuggestion", ["s_3"], OWNER_ID, new Date(NOW));
     await db.run("update tasks set title = 'Case studies for the shoot' where src_id = 'fathom:3'");
     await callContext(ctx(), pretend().writer);
-    // A short line stays as Fathom wrote it; a long one, still waiting or made a task, takes the short title.
+    // Whatever the length of Fathom's line, still waiting or made a task: the title and the description are written together.
     expect(await db.query("select id, title from suggestions where id in ('s_1', 's_2') order by id")).toEqual([
-      { id: "s_1", title: "Swap the hook on clip 1" },
+      { id: "s_1", title: "Short: Swap the hook on cli" },
       { id: "s_2", title: "Short: Swap the hook on cli" },
     ]);
     expect(await db.query("select src_id, title from tasks where src_id in ('fathom:2', 'fathom:3') order by src_id")).toEqual([

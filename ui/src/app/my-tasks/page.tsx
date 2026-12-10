@@ -8,8 +8,9 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Seg } from "@/components/bits";
+import { Popup } from "@/components/Popup";
 import { ThemeToggle } from "@/components/Shell";
-import { LineChip, StatusPill } from "@/components/Tickets";
+import { LineChip, OutsideChip, StatusPill } from "@/components/Tickets";
 import { PRIORITIES, PRIORITY_NAME, TASK_LINE_NAME, TASK_LINES, TICKET_STATUS_NAME, TICKET_STATUSES } from "@/core/config";
 import { addDays, dueLabel, isOverdue, isoDay, parseDay, soonestDue } from "@/core/dates";
 import type { EodInput, EodReport, MyTask, MyTasksAnswer, Priority, SentTask, TaskLine, TicketStatus } from "@/core/types";
@@ -126,6 +127,7 @@ function Card({ t, today, onOpen, onStatus }: { t: MyTask; today: string; onOpen
         </button>
       </div>
       {t.client && <span className="chip">{t.client}</span>}
+      {t.outside && <OutsideChip name={t.outside} />}
       {t.repeats && <RepeatsChip text={t.repeats} />}
       <div className="tk-meta">
         <StatusSelect t={t} onStatus={onStatus} />
@@ -148,6 +150,7 @@ function Line({ t, today, onOpen, onStatus }: { t: MyTask; today: string; onOpen
         {t.title}
       </button>
       {t.client && <span className="chip">{t.client}</span>}
+      {t.outside && <OutsideChip name={t.outside} />}
       {t.repeats && <RepeatsChip text={t.repeats} />}
       <PriorityChip pri={t.pri} />
       <StatusSelect t={t} onStatus={onStatus} />
@@ -158,15 +161,10 @@ function Line({ t, today, onOpen, onStatus }: { t: MyTask; today: string; onOpen
 
 /** A ticket opened: everything there is to know about it, and its status to change. */
 function Detail({ t, today, onClose, onStatus }: { t: MyTask; today: string; onClose(): void; onStatus(status: TicketStatus): void }) {
-  useEffect(() => {
-    const close = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [onClose]);
   const day = t.due ? parseDay(t.due).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : "No due date";
   return (
-    <div className="cal-modal" role="presentation" onClick={onClose}>
-      <div className="panel tk-form" role="dialog" aria-modal="true" aria-label={t.title} onClick={(e) => e.stopPropagation()}>
+    <Popup onClose={onClose}>
+      <div className="panel tk-form" role="dialog" aria-modal="true" aria-label={t.title}>
         <h3>
           {t.ticket && <span className="tk-num">{t.ticket} </span>}
           {t.title}
@@ -196,6 +194,12 @@ function Detail({ t, today, onClose, onStatus }: { t: MyTask; today: string; onC
               <dd>{t.client}</dd>
             </div>
           )}
+          {t.outside && (
+            <div>
+              <dt>For</dt>
+              <dd>{t.outside}, outside the team: follow up with them</dd>
+            </div>
+          )}
           {t.from && (
             <div>
               <dt>From</dt>
@@ -216,7 +220,7 @@ function Detail({ t, today, onClose, onStatus }: { t: MyTask; today: string; onC
           </button>
         </div>
       </div>
-    </div>
+    </Popup>
   );
 }
 
@@ -234,11 +238,6 @@ function SendForm({ to, onClose, onSent }: { to: string | null; onClose(): void;
   const [line, setLine] = useState<TaskLine | "">("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const close = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [onClose, busy]);
   async function send(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) return setError("Give the task a title.");
@@ -252,8 +251,8 @@ function SendForm({ to, onClose, onSent }: { to: string | null; onClose(): void;
     }
   }
   return (
-    <div className="cal-modal" role="presentation" onClick={() => !busy && onClose()}>
-      <form className="panel tk-form my-send" role="dialog" aria-modal="true" aria-label={to ? `Send ${firstName(to)} a task` : "Add a task for yourself"} onClick={(e) => e.stopPropagation()} onSubmit={(e) => void send(e)}>
+    <Popup onClose={onClose} unsaved={Boolean(title.trim() || description.trim())} busy={busy}>
+      <form className="panel tk-form my-send" role="dialog" aria-modal="true" aria-label={to ? `Send ${firstName(to)} a task` : "Add a task for yourself"} onSubmit={(e) => void send(e)}>
         <h3>{to ? `Send ${firstName(to)} a task` : "Add a task for yourself"}</h3>
         <p className="muted my-send-help">{to ? `It goes on ${firstName(to)}'s board, marked as sent by you. You see below how far it has got.` : "It goes on your board as Open, and the team sees it on theirs as yours."}</p>
         <label className="tk-field">
@@ -302,7 +301,7 @@ function SendForm({ to, onClose, onSent }: { to: string | null; onClose(): void;
           </button>
         </div>
       </form>
-    </div>
+    </Popup>
   );
 }
 

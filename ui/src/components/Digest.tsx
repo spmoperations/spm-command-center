@@ -12,6 +12,8 @@ function readable(app: App, text: string): string {
   return text
     .replace(/<@([A-Z0-9]+)>/g, (_, id: string) => `@${names.get(id) ?? "someone"}`)
     .replace(/<([^|>]+)\|([^>]+)>/g, "$2")
+    // Bold, as Slack shows it: without the stars.
+    .replace(/(^|\s)\*([^*\n]+)\*/g, "$1$2")
     .replace(/:warning:/g, "⚠️")
     .replace(/:sunny:/g, "☀️")
     .replace(/:white_check_mark:/g, "✅")
@@ -33,7 +35,7 @@ export function DigestSettings({ app }: { app: App }) {
         </span>
       </div>
       <p className="set-intro">
-        One message in the team&apos;s channel at 9:00 Amsterdam time on weekdays: everyone with open tasks is tagged, with their tasks, overdue first, and asked to reply in its thread. It skips people with nothing open.
+        One short message in the team&apos;s channel at 9:00 Amsterdam time on weekdays: the day, and how many tasks each person has open and overdue. In its thread, one message per person tags them and lists their tasks, overdue first. It skips people with nothing open.
         {d.lastDay ? ` Last posted for ${d.lastDay}.` : ""}
       </p>
       <div className="digest-body">
@@ -77,6 +79,16 @@ export function DigestSettings({ app }: { app: App }) {
         <div className="tk-field">
           <span>How it reads now</span>
           <pre className="digest-preview">{readable(app, d.preview)}</pre>
+          {d.previewThread.length > 0 && (
+            <div className="digest-thread">
+              <span className="muted">In its thread</span>
+              {d.previewThread.map((text, k) => (
+                <pre key={k} className="digest-preview">
+                  {readable(app, text)}
+                </pre>
+              ))}
+            </div>
+          )}
         </div>
         <div className="digest-row">
           <button

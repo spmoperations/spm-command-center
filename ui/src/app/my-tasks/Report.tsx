@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { Seg } from "@/components/bits";
 import { clock, dayName, Outcome, Proof } from "@/components/Eod";
+import { Popup } from "@/components/Popup";
 import { StatusPill } from "@/components/Tickets";
 import { EOD_QUESTIONS, isLink, linksIn, MOST_ANSWER, MOST_LINKS, MOST_NOTE } from "@/core/eod";
 import { parseDay } from "@/core/dates";
@@ -77,13 +78,9 @@ export function ReportForm({ tasks, day, report, onClose, send }: { tasks: MyTas
     ),
   );
   const [answers, setAnswers] = useState<Record<string, string>>(() => ({ ...(report?.answers ?? {}) }));
+  const [start] = useState(() => JSON.stringify([rows, answers]));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const close = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [onClose, busy]);
   const setRow = (id: string, row: Row) => {
     setRows((r) => ({ ...r, [id]: row }));
     setError(null);
@@ -116,8 +113,8 @@ export function ReportForm({ tasks, day, report, onClose, send }: { tasks: MyTas
   }
 
   return (
-    <div className="cal-modal" role="presentation" onClick={() => !busy && onClose()}>
-      <form className="panel tk-form eod-form" role="dialog" aria-modal="true" aria-label="Today's report" onClick={(e) => e.stopPropagation()} onSubmit={(e) => void submit(e)}>
+    <Popup onClose={onClose} unsaved={JSON.stringify([rows, answers]) !== start} busy={busy}>
+      <form className="panel tk-form eod-form" role="dialog" aria-modal="true" aria-label="Today's report" onSubmit={(e) => void submit(e)}>
         <h3>Your report for {dayName(day)}</h3>
         <p className="muted eod-help">The team reads it on their board. For each task you finished, add proof: a link to the doc, sheet or video, or a short note. For each task in Waiting, say what it waits on.{report ? " Sending it again replaces the one you sent." : ""}</p>
 
@@ -175,7 +172,7 @@ export function ReportForm({ tasks, day, report, onClose, send }: { tasks: MyTas
           </button>
         </div>
       </form>
-    </div>
+    </Popup>
   );
 }
 

@@ -2,15 +2,15 @@
 // line each; whoever does the task was often not on the call and cannot open the recording. Right
 // after the Fathom check, this reads each new call's action items with what was said around them
 // (core/call-context.ts finds that part, by plain rules) and has the model write what to do, why,
-// and the details said (prompts/call-context.ts). The write-up goes on the Review tab, and becomes
-// the task's description when it is made a task.
+// and the details said, under a short title that is clear on its own (prompts/call-context.ts). The
+// write-up goes on the Review tab, and becomes the task's title and description when it is made one.
 //
 // What it may spend is capped. One request per call, for all its action items, with only the part
 // of the call around each one and the call's notes, shortened. It starts with the newest few calls
 // (`MOST_CALLS`) and from then on takes only new ones: older calls are never read. At most
 // `MOST_CALLS` calls a run and `dailyLimit()` a day, and each run says what it used and roughly
 // what that cost (Settings, Timers).
-import { excerptFor, LONG_TITLE, shortTitle, writeupText, type TranscriptLine } from "@/core/call-context";
+import { excerptFor, MOST_TITLE_CHARS, plainTitle, shortTitle, writeupText, type TranscriptLine } from "@/core/call-context";
 import { isoDay } from "@/core/dates";
 import { redactSecrets } from "@/core/slack-text";
 import type { ActionItem } from "@/core/types";
@@ -151,8 +151,8 @@ export async function callContext({ db, ownerId, now, cursor }: JobContext, writ
     for (const a of readable) {
       const w = result.items.find((x) => x.id === a.row.id);
       const text = w && w.what.trim() ? writeupText(w, { title: call.title, at: Number(call.started_at), who: call.who, link: a.item!.link ?? call.url }) : "";
-      // Fathom's line, when it is long, gives way to the short title written from the call. Its words stay on the card as the quote.
-      const title = text && a.row.title.length > LONG_TITLE && w!.title.trim() ? shortTitle(w!.title, 100) : null;
+      // Fathom's line gives way to the title written with the description, so the two always say the same. Its words stay on the card as the quote.
+      const title = text && w!.title.trim() ? shortTitle(plainTitle(w!.title).replace(/\.$/, ""), MOST_TITLE_CHARS) : null;
       await db.run("update suggestions set context = $3, title = coalesce($4, title) where owner_id = $1 and id = $2", [ownerId, a.row.id, text, title]);
       if (!text) continue;
       written++;

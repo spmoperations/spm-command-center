@@ -635,14 +635,21 @@ describe("Fathom job", () => {
     expect(s.meetings[0].at).toBe(Date.parse("2026-10-07T09:00:00Z"));
     const found = (s: AppState) => s.review.map((g) => [g.title, g.src?.id, g.due, g.forName, g.assignee, g.source.label, g.source.quote]).sort();
     expect(found(s)).toEqual([
-      // Jeremy's own: his. Maya's: named, and for nobody on the team list until she is on it.
+      // Jeremy's own: his. Maya's: she is not on the team, so whoever follows up with her has it: Jeremy, while there is no other login.
       // Neither names a day, so neither has a due date.
       ["Send the September report", "fathom:42", "", null, `user:${OWNER_ID}`, "Fathom · Weekly check-in", "Send the September report"],
-      ["Share brand assets", "fathom:42", "", "Maya Chen", null, "Fathom · Weekly check-in", "Share brand assets"],
+      ["Share brand assets", "fathom:42", "", "Maya Chen", `user:${OWNER_ID}`, "Fathom · Weekly check-in", "Share brand assets"],
     ]);
+    expect(s.review.map((g) => [g.title, g.outside]).sort()).toEqual([["Send the September report", ""], ["Share brand assets", "Maya Chen"]]);
     // Once Maya is on the team list, her item would go to her.
     await db.run("insert into team_members (id, owner_id, name, role) values ('u_maya', $1, 'Maya Chen', 'Client')", [OWNER_ID]);
     expect(found(await stateOpened(db, OWNER_ID, new Date(NOW))).map((g) => g[4])).toEqual([`user:${OWNER_ID}`, "member:u_maya"]);
+  });
+
+  it("writes out Fathom's shorthand in the title, and keeps its own line as the quote", async () => {
+    await fathomPull(ctx(), "key", fathom([{ ...call, action_items: [{ ...call.action_items![0], description: "Map onboarding reqs w/ Ana re: forms; plan 8-wk cohort w/o calls", completed: false }] }]));
+    const [g] = (await stateOpened(db, OWNER_ID, new Date(NOW))).review;
+    expect([g.title, g.source.quote]).toEqual(["Map onboarding requirements with Ana about forms; plan 8-week cohort without calls", "Map onboarding reqs w/ Ana re: forms; plan 8-wk cohort w/o calls"]);
   });
 
   it("stops with a wait time when Fathom says slow down", async () => {

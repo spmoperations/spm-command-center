@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Seg } from "@/components/bits";
+import { Popup } from "@/components/Popup";
 import { allDayOn, dayAfter, layDay, sameDay, weekDays, weekStart, weekTitle, WEEKS_AHEAD, WEEKS_BACK, type Placed } from "@/core/calendar";
 import { ago } from "@/core/dates";
 import type { CalendarItem } from "@/core/types";
@@ -162,11 +163,6 @@ function EventActions({ item, app, onEdit, onClose }: { item: CalendarItem; app:
 }
 
 function EventDetails({ item, app, onClose, onEdit }: { item: CalendarItem; app: App; onClose(): void; onEdit(): void }) {
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
   const day = (ms: number) =>
     new Date(ms).toLocaleDateString("en-US", {
       weekday: "long",
@@ -186,8 +182,8 @@ function EventDetails({ item, app, onClose, onEdit }: { item: CalendarItem; app:
       })()
     : `${day(item.at)} · ${clock(item.at)} – ${new Date(item.end).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" })}${sameDay(new Date(item.at), new Date(item.end)) ? "" : ` (${day(item.end)})`}`;
   return (
-    <div className="cal-modal" role="presentation" onClick={onClose}>
-      <div className="cal-card panel" role="dialog" aria-modal="true" aria-label={item.title} onClick={(e) => e.stopPropagation()} style={{ ["--ev" as string]: colorOf(app, item) }}>
+    <Popup onClose={onClose}>
+      <div className="cal-card panel" role="dialog" aria-modal="true" aria-label={item.title} style={{ ["--ev" as string]: colorOf(app, item) }}>
         <div className="cal-card-head">
           <span className="cal-dot" aria-hidden="true" />
           <h3>{item.title}</h3>
@@ -234,7 +230,7 @@ function EventDetails({ item, app, onClose, onEdit }: { item: CalendarItem; app:
           )}
         </div>
       </div>
-    </div>
+    </Popup>
   );
 }
 
@@ -273,11 +269,7 @@ function NewEventForm({ app, start, editing, onClose }: { app: App; start: numbe
     : [...LENGTHS, [length, `${Math.floor(length / 60) ? `${Math.floor(length / 60)} h ` : ""}${length % 60 ? `${length % 60} min` : ""}`.trim()] as [number, string]].sort((a, b) => a[0] - b[0]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
+  const changed = title !== (editing?.title ?? "") || guests !== (editing?.guests.join(", ") ?? "") || description !== (editing?.description ?? "");
   const save = async () => {
     // The date and time are read in the timezone of whoever is filling it in.
     const at = new Date(`${date}T${time}`).getTime();
@@ -290,8 +282,8 @@ function NewEventForm({ app, start, editing, onClose }: { app: App; start: numbe
     else onClose();
   };
   return (
-    <div className="cal-modal" role="presentation" onClick={onClose}>
-      <div className="cal-card panel" role="dialog" aria-modal="true" aria-label={editing ? "Change event" : "New event"} onClick={(e) => e.stopPropagation()}>
+    <Popup onClose={onClose} unsaved={changed} busy={busy}>
+      <div className="cal-card panel" role="dialog" aria-modal="true" aria-label={editing ? "Change event" : "New event"}>
         <div className="cal-card-head">
           <h3>{editing ? "Change event" : "New event"}</h3>
           <button className="linkbtn" onClick={onClose} aria-label="Close">
@@ -351,7 +343,7 @@ function NewEventForm({ app, start, editing, onClose }: { app: App; start: numbe
           </button>
         </div>
       </div>
-    </div>
+    </Popup>
   );
 }
 

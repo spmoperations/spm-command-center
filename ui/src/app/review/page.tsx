@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Seg } from "@/components/bits";
-import { assignable, ClientPicker, defaultNotify, LineChip, NotifyChoice, PersonPicker, SourceBox, ticketName, TicketForm, type Assignable } from "@/components/Tickets";
+import { assignable, ClientPicker, defaultNotify, given, LineChip, NotifyChoice, PersonPicker, SourceBox, ticketName, TicketForm, type Assignable } from "@/components/Tickets";
 import { conversationPage, REJECT_REASONS, REVIEW_FROM, TASK_LINE_NAME, TASK_LINES, type RejectReason } from "@/core/config";
 import { isOverdue, parseDay, stamp } from "@/core/dates";
 import { raisedIn, REVIEW_WHEN_NAME, reviewWaiting, type ReviewWhen } from "@/core/review";
@@ -28,16 +28,19 @@ const asInput = (g: ReviewItem, today: string, people: Assignable[]): TicketInpu
   notify: defaultNotify(people, g.assignee),
   // As its chat (see ChatLine), unless one is picked when editing.
   line: null,
+  outside: g.outside,
 });
 
 function ReviewCard({ g, app, people, picked, onPick, clients }: { g: ReviewItem; app: App; people: Assignable[]; picked: boolean; onPick(on: boolean, range: boolean): void; clients: string[] }) {
   const { state, today, now } = app;
-  const [card, setCard] = useState<TicketInput>(() => asInput(g, today, people));
+  // The suggestion as it is now, with what was changed here: its title and description may still be written from the call.
+  const [changed, setChanged] = useState<Partial<TicketInput>>({});
+  const card: TicketInput = { ...asInput(g, today, people), ...changed };
   const [editing, setEditing] = useState(false);
   const [merging, setMerging] = useState(false);
   const [into, setInto] = useState("");
   const open = state.tasks.filter((t) => !t.done && t.mode === "professional").sort((a, b) => (b.number ?? 0) - (a.number ?? 0));
-  const set = (patch: Partial<TicketInput>) => setCard((c) => ({ ...c, ...patch }));
+  const set = (patch: Partial<TicketInput>) => setChanged((c) => ({ ...c, ...patch }));
   return (
     <article className={`panel rv-card ${picked ? "picked" : ""}`}>
       <div className="rv-top">
@@ -63,7 +66,7 @@ function ReviewCard({ g, app, people, picked, onPick, clients }: { g: ReviewItem
       <div className="rv-fields">
         <div className="rv-field rv-who">
           <span className="label">Assigned to: whose task</span>
-          <PersonPicker people={people} value={card.assignee} onChange={(assignee) => set({ assignee, notify: defaultNotify(people, assignee) })} />
+          <PersonPicker people={people} value={card.assignee} onChange={(assignee) => set(given(people, assignee, card.outside))} />
         </div>
         <div className="rv-field">
           <span className="label">Client</span>
@@ -75,7 +78,12 @@ function ReviewCard({ g, app, people, picked, onPick, clients }: { g: ReviewItem
         </div>
       </div>
       <NotifyChoice people={people} assignee={card.assignee} value={card.notify ?? []} onChange={(notify) => set({ notify })} />
-      {g.forName && !people.some((p) => p.id === card.assignee) && (
+      {card.outside && (
+        <p className="rv-for">
+          <strong>{card.outside}</strong> is not on the team, so {people.find((p) => p.id === card.assignee)?.name ?? "whoever you give it to"} has the task and follows up with them. If they are on the team, pick them above.
+        </p>
+      )}
+      {g.forName && !card.outside && !people.some((p) => p.id === card.assignee) && (
         <p className="rv-for">
           {g.source.label.startsWith("Fathom") ? "Fathom" : "The message"} says it is for <strong>{g.forName}</strong>. Type their name above to give it to them, from the team list, Slack or Telegram.
         </p>

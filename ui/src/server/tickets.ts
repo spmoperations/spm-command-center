@@ -336,24 +336,33 @@ export function personNamed(people: TeamPerson[], name: string | null | undefine
   return first.length === 1 ? first[0] : null;
 }
 
-/** Who a suggestion would go to: whoever the source says, else whoever's inbox or call it is. */
 /** Someone in the team's Slack, who can be picked straight from there: "slack:<id>". */
 type InSlack = { id: string; name: string };
 
-function guessFor(g: SuggestionRow, people: TeamPerson[], slack: InSlack[] = []): { forName: string | null; assignee: string | null } {
+/** Who follows up with people outside the team: the login that runs the board (Alex), or the owner while there is no other. */
+const followsUp = (people: TeamPerson[]) => people.find((p) => p.login && p.id !== `user:${TEAM}`)?.id ?? `user:${TEAM}`;
+
+/**
+ * Who a suggestion would go to: whoever the source says, else whoever's inbox or call it is.
+ * Someone a call names who is not on the team, such as a client's own person, cannot be given it:
+ * it goes to whoever follows up with them, with their name kept as `outside`.
+ */
+function guessFor(g: SuggestionRow, people: TeamPerson[], colleagues: InSlack[] = []): { forName: string | null; assignee: string | null; outside: string } {
   const item = g.src_type === "meeting" ? (g.mt_items?.[actionIndex(g.dedupe_key) ?? -1] ?? null) : null;
   if (item && !item.mine) {
     const named = g.for_name ?? (item.who && item.who !== "Unassigned" ? item.who : null);
-    // Someone on the team first; else the same name in Slack, who joins the team list once it is theirs.
-    const inSlack = personNamed(
-      slack.map((u) => ({ id: `${SLACK_PICK}${u.id}`, name: u.name, role: "", login: false, slack: true, telegram: false })),
+    if (!named) return { forName: null, assignee: null, outside: "" };
+    // Someone on the team first; else a colleague of that name in Slack, who joins the team list once it is theirs.
+    const colleague = personNamed(
+      colleagues.map((u) => ({ id: `${SLACK_PICK}${u.id}`, name: u.name, role: "", login: false, slack: true, telegram: false })),
       named,
     );
-    return { forName: named, assignee: personNamed(people, named)?.id ?? inSlack?.id ?? null };
+    const onTeam = personNamed(people, named)?.id ?? colleague?.id ?? null;
+    return { forName: named, assignee: onTeam ?? followsUp(people), outside: onTeam ? "" : tidy(named, 120) };
   }
   // A message the AI says is for someone on the team goes to them; otherwise to whoever it was written to.
   const named = personNamed(people, g.for_name);
-  return { forName: g.for_name, assignee: named?.id ?? `user:${g.owner_id}` };
+  return { forName: g.for_name, assignee: named?.id ?? `user:${g.owner_id}`, outside: "" };
 }
 
 const SUGGESTION_FROM = `select s.id, s.owner_id, s.title, s.why, s.project, s.pri, s.due, s.mode, s.src_type, s.src_id, s.dedupe_key, s.for_name, s.looks_done, s.delegable, s.created_at, s.confidence, s.checked_at, s.context, u.name as from_name,
@@ -378,9 +387,9 @@ const SET_ASIDE_SQL = `${SUGGESTION_FROM}
 /** How many of the AI's set-aside messages are sent, newest first. The page shows those raised since the Review tab started (see `reviewWaiting`). */
 const SET_ASIDE_MOST = 100;
 
-function toReview(g: SuggestionRow, viewer: string, people: TeamPerson[], slack: InSlack[]): ReviewItem {
+function toReview(g: SuggestionRow, viewer: string, people: TeamPerson[], colleagues: InSlack[]): ReviewItem {
   const item = g.src_type === "meeting" ? (g.mt_items?.[actionIndex(g.dedupe_key) ?? -1] ?? null) : null;
-  const guess = guessFor(g, people, slack);
+  const guess = guessFor(g, people, colleagues);
   return {
     id: g.id,
     title: g.title,
@@ -393,6 +402,7 @@ function toReview(g: SuggestionRow, viewer: string, people: TeamPerson[], slack:
     },
     forName: guess.forName,
     assignee: guess.assignee,
+    outside: guess.outside,
     client: g.project,
     due: g.due,
     pri: g.pri,
@@ -412,8 +422,8 @@ function toReview(g: SuggestionRow, viewer: string, people: TeamPerson[], slack:
 /** Every open suggestion across the team, newest first, as the review shows it. */
 export async function reviewItems(db: Db, viewer: string, people: TeamPerson[]): Promise<ReviewItem[]> {
   const rows = await db.query<SuggestionRow>(`${SUGGESTION_SQL} order by s.created_at desc, s.id limit 300`, [TEAM, viewer]);
-  const slack = rows.some((g) => g.src_type === "meeting") ? await teamSlack(db) : [];
-  return rows.map((g) => toReview(g, viewer, people, slack));
+  const colleagues = rows.some((g) => g.src_type === "meeting") ? await colleaguesInSlack(db) : [];
+  return rows.map((g) => toReview(g, viewer, people, colleagues));
 }
 
 /** What the AI set aside as not a task, newest first, so anyone can see it and put one back. */
@@ -425,6 +435,25 @@ export async function setAsideItems(db: Db, viewer: string, people: TeamPerson[]
 /** Everyone in the team's Slack, as the team's logins have read it: they share one workspace. */
 export async function teamSlack(db: Db): Promise<InSlack[]> {
   return db.query<InSlack>(`select distinct on (id) id, name from slack_users where owner_id in (${TEAM_USERS}) and not is_bot and not deleted order by id, (owner_id = $1) desc`, [TEAM]);
+}
+
+/** Email services anyone can have an address at: sharing one does not make two people colleagues. */
+const OPEN_EMAIL = ["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com", "me.com", "proton.me", "protonmail.com", "aol.com"];
+
+/**
+ * The people in the team's Slack who work here: their address is at the same company as a
+ * login's. The rest are clients and others in shared channels, whose address Slack often does
+ * not give: a call naming one of them does not put them on the team.
+ */
+async function colleaguesInSlack(db: Db): Promise<InSlack[]> {
+  const domain = (email: string) => `lower(split_part(${email}, '@', 2))`;
+  return db.query<InSlack>(
+    `select distinct on (s.id) s.id, s.name from slack_users s where s.owner_id in (${TEAM_USERS}) and not s.is_bot and not s.deleted and s.email like '%@%'
+       and ${domain("s.email")} in (select ${domain("a.address")} from users u cross join lateral (values (u.email), (u.login_email)) a(address) where u.id in (${TEAM_USERS}) and a.address like '%@%')
+       and ${domain("s.email")} not in (select jsonb_array_elements_text($2::jsonb))
+     order by s.id, (s.owner_id = $1) desc`,
+    [TEAM, JSON.stringify(OPEN_EMAIL)],
+  );
 }
 
 /**
@@ -487,6 +516,7 @@ interface TicketRow {
   src_label: string | null;
   src_link: string | null;
   line: TaskLine | null;
+  outside: string;
   /** Read with the ticket: the line of the chat, person or call it came from (see `lineFrom`). */
   chat_line?: TaskLine | null;
 }
@@ -554,6 +584,7 @@ export async function teamTickets(db: Db, viewer: string): Promise<Task[]> {
       number: t.number,
       assignee,
       assigneeName: assignee?.startsWith("user:") ? (names.get(assignee.slice(5)) ?? null) : (t.delegated_name ?? null),
+      outside: t.outside,
       createdBy: t.created_by ? (names.get(t.created_by) ?? null) : null,
       source: t.src_label
         ? {
@@ -613,6 +644,8 @@ export interface NewTicket {
   source?: SourceNote | null;
   /** Agency, Consulting or Sales, set by hand. Without one, the line of where it came from. */
   line?: TaskLine | null;
+  /** Who it is for outside the team, whom the person it is given to follows up with. */
+  outside?: string;
   /** Someone on the team list who sent it from their task page (see `memberSendsTicket`): it is theirs, not a login's. */
   sentBy?: { id: string; name: string } | null;
   /** Someone on the team list who made it for themselves on their task page (see `memberAddsTicket`): made under their name, not a login's. */
@@ -625,8 +658,8 @@ export async function insertTicket(c: Ctx, t: NewTicket, said = "Created"): Prom
   const now = c.now.getTime();
   const status = t.status ?? "open";
   await c.db.run(
-    `insert into tasks (id, owner_id, number, title, description, dept, project, pri, due, status, done, done_at, src_type, src_id, delegable, mode, created_at, updated_at, created_by, source_owner, src_quote, src_label, src_link, assignee_user, line, sent_by)
-     values ($1, $2, (select coalesce(max(number), 0) + 1 from tasks where owner_id = $2), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
+    `insert into tasks (id, owner_id, number, title, description, dept, project, pri, due, status, done, done_at, src_type, src_id, delegable, mode, created_at, updated_at, created_by, source_owner, src_quote, src_label, src_link, assignee_user, line, sent_by, outside)
+     values ($1, $2, (select coalesce(max(number), 0) + 1 from tasks where owner_id = $2), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)`,
     [
       id,
       TEAM,
@@ -652,6 +685,7 @@ export async function insertTicket(c: Ctx, t: NewTicket, said = "Created"): Prom
       t.assigneeUser === undefined ? c.ownerId : t.assigneeUser,
       t.line ?? null,
       t.sentBy?.id ?? null,
+      tidy(t.outside, 120),
     ],
   );
   const member = t.sentBy ?? t.madeBy;
@@ -691,7 +725,8 @@ async function tell(c: Ctx, taskId: string, name: string, to: { way: Notify; tar
     project: string;
     number: number | null;
     mode: Mode;
-  }>("select title, description, due, pri, project, number, mode from tasks where owner_id = $1 and id = $2", [TEAM, taskId]);
+    outside: string;
+  }>("select title, description, due, pri, project, number, mode, outside from tasks where owner_id = $1 and id = $2", [TEAM, taskId]);
   const now = c.now.getTime();
   const ticket = t.number ? ticketName(t.number) : "";
   // Why the dashboard found it ("Fathom listed this for …") is for the board, not the message:
@@ -710,9 +745,10 @@ async function tell(c: Ctx, taskId: string, name: string, to: { way: Notify; tar
       note,
       pri: t.pri,
       project,
+      outside: t.outside,
     });
     // On Slack it is laid out, with the task's name linked to it: whoever signs in sees it there.
-    const blocks = way === "slack" ? assignmentBlocks({ tag: `<@${target}>`, title: t.title, ticket, due: t.due, note, pri: t.pri, project, link: ticketLink(ticket) }) : null;
+    const blocks = way === "slack" ? assignmentBlocks({ tag: `<@${target}>`, title: t.title, ticket, due: t.due, note, pri: t.pri, project, outside: t.outside, link: ticketLink(ticket) }) : null;
     await c.db.run("insert into outbox (id, owner_id, source, target, to_name, ctx, body, task_id, created_at, details) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)", [
       uid("o"),
       c.ownerId,
@@ -814,8 +850,8 @@ const DONE_SHOWN_DAYS = 14;
  * the open ones, and those done in the last two weeks. Nothing about where a ticket came from.
  */
 export async function memberTickets(db: Db, memberId: string, now = new Date()): Promise<MyTask[]> {
-  const rows = await db.query<Pick<TicketRow, "id" | "number" | "title" | "description" | "project" | "pri" | "due" | "done" | "done_at" | "status"> & { given_by: string | null; repeat_days: number[] | null; repeat_active: boolean | null }>(
-    `select t.id, t.number, t.title, t.description, t.project, t.pri, t.due, t.done, t.done_at, t.status,
+  const rows = await db.query<Pick<TicketRow, "id" | "number" | "title" | "description" | "project" | "pri" | "due" | "done" | "done_at" | "status" | "outside"> & { given_by: string | null; repeat_days: number[] | null; repeat_active: boolean | null }>(
+    `select t.id, t.number, t.title, t.description, t.project, t.pri, t.due, t.done, t.done_at, t.status, t.outside,
        (select e.by_name from ticket_events e where e.owner_id = t.owner_id and e.task_id = t.id and e.what like '%Assigned to %' order by e.at desc, e.id desc limit 1) as given_by,
        r.days as repeat_days, r.active as repeat_active
      from tasks t left join repeating_tasks r on r.owner_id = t.owner_id and r.id = t.repeat_id where t.owner_id = $1 and t.delegated_to = $2 and t.mode = 'professional' and (not t.done or t.done_at > $3)
@@ -838,6 +874,7 @@ export async function memberTickets(db: Db, memberId: string, now = new Date()):
     due: t.due,
     status: statusOf(t),
     from: t.given_by || null,
+    outside: t.outside,
     doneAt: t.done_at == null ? null : Number(t.done_at),
     // Made by a repeating task that is still there: when it comes back.
     repeats: t.repeat_days ? `${repeatsLabel(cleanDays(t.repeat_days))}${t.repeat_active ? "" : " (paused)"}` : null,
@@ -962,6 +999,7 @@ async function accept(c: Ctx, g: SuggestionRow, input: Partial<TicketInput> | un
   const note = await sourceNote(c.db, g.owner_id, src, g.dedupe_key);
   const due = edits.due ?? (isOverdue(g.due, today) ? today : g.due);
   const status = edits.status ?? "open";
+  const guess = guessFor(g, people, g.src_type === "meeting" ? await colleaguesInSlack(c.db) : []);
   const ticket = await insertTicket(
     c,
     {
@@ -979,13 +1017,15 @@ async function accept(c: Ctx, g: SuggestionRow, input: Partial<TicketInput> | un
       sourceOwner: g.owner_id,
       source: note,
       line: edits.line ?? null,
+      outside: edits.outside ?? guess.outside,
     },
     `Made a ticket from ${fromWhere(note)}`,
   );
   // Linked before it is given to anyone, so the message that tells them knows the reason it was found (see `tell`).
   await c.db.run("update suggestions set status = 'accepted', ticket_id = $3 where owner_id = $1 and id = $2", [g.owner_id, g.id, ticket]);
-  const assignee = edits.assignee !== undefined ? edits.assignee : guessFor(g, people, g.src_type === "meeting" ? await teamSlack(c.db) : []).assignee;
-  await logEvent(c, ticket, await assignTo(c, ticket, assignee, edits.notify ?? []));
+  const assignee = edits.assignee !== undefined ? edits.assignee : guess.assignee;
+  const outside = tidy(edits.outside ?? guess.outside, 120);
+  await logEvent(c, ticket, `${await assignTo(c, ticket, assignee, edits.notify ?? [])}${outside ? ` · For ${outside}, outside the team` : ""}`);
   return ticket;
 }
 
@@ -1013,8 +1053,10 @@ export const TICKET_ACTIONS: Record<string, (c: Ctx, ...args: any[]) => Promise<
       status: t.status ?? "open",
       assigneeUser: null,
       line: t.line ?? null,
+      outside: t.outside,
     });
-    await logEvent(c, id, await assignTo(c, id, t.assignee ?? null, t.notify ?? []));
+    const outside = tidy(t.outside, 120);
+    await logEvent(c, id, `${await assignTo(c, id, t.assignee ?? null, t.notify ?? [])}${outside ? ` · For ${outside}, outside the team` : ""}`);
   },
   /** Changes what is given, and writes each change in the ticket's history. */
   async updateTicket(c, id: string, patch: Partial<TicketInput>) {
@@ -1050,6 +1092,10 @@ export const TICKET_ACTIONS: Record<string, (c: Ctx, ...args: any[]) => Promise<
     if (p.line !== undefined && (p.line ?? null) !== (t.line ?? null)) {
       put("line", p.line ?? null);
       said.push(p.line ? `Line: ${TASK_LINE_NAME[p.line]}` : "Line: as its chat");
+    }
+    if (p.outside !== undefined && tidy(p.outside, 120) !== t.outside) {
+      put("outside", tidy(p.outside, 120));
+      said.push(p.outside.trim() ? `For ${tidy(p.outside, 120)}, outside the team` : "For nobody outside the team");
     }
     if (sets.length) {
       put("updated_at", c.now.getTime());

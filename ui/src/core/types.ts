@@ -186,6 +186,8 @@ export interface TicketInput {
   notify?: ("slack" | "telegram")[];
   /** Agency, Consulting or Sales, set by hand. Null: the line of where it came from, if it has one. */
   line?: TaskLine | null;
+  /** Who it is for outside the team, whom `assignee` follows up with. "": nobody. */
+  outside?: string;
 }
 
 /** Something a check flagged, waiting for someone on the team to make it a ticket or turn it down. */
@@ -198,6 +200,8 @@ export interface ReviewItem {
   forName: string | null;
   /** The TeamPerson it would go to. */
   assignee: string | null;
+  /** Who it is for, when they are not on the team: `assignee` follows up with them. "" for nobody. */
+  outside: string;
   client: string;
   due: string;
   pri: Priority;
@@ -256,6 +260,8 @@ export interface Task {
   /** Who it is for: a TeamPerson id. Null: nobody yet, or a whole Slack channel (see delegatedTo). */
   assignee: string | null;
   assigneeName: string | null;
+  /** Who it is for outside the team, whom the person it is assigned to follows up with. "" for nobody. */
+  outside?: string;
   createdBy?: string | null;
   /** Where it came from, readable by everyone on the team. */
   source?: SourceNote | null;
@@ -441,6 +447,8 @@ export interface MyTask {
   status: TicketStatus;
   /** Who gave it to them, when the history says. */
   from: string | null;
+  /** Who it is for outside the team, for them to follow up with. "" for nobody. */
+  outside: string;
   doneAt: number | null;
   /** Made by a repeating task: "Repeats every Mon and Thu", with "(paused)" while it is paused. Null for any other task. */
   repeats: string | null;
@@ -504,8 +512,9 @@ export interface DigestState {
   onlyPeople: string[];
   /** The last day (Amsterdam) it went out. */
   lastDay: string | null;
-  /** How it would read if it went out now. */
+  /** How it would read if it went out now: the message in the channel, and each person's in its thread. */
   preview: string;
+  previewThread: string[];
   /** The channels it can go to, and the logins with Slack connected that can post it. */
   channels: { id: string; name: string }[];
   posters: { id: string; name: string }[];

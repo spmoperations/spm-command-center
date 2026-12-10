@@ -417,15 +417,49 @@ describe("who a ticket can be for", () => {
     expect(await refused(alex, "createTicket", ticket({ assignee: "slack:UNOBODY" }))).toBe("That person is no longer in Slack.");
   });
 
-  it("starts a call's action item with the person Fathom named when they are in Slack", async () => {
-    await db.run("insert into slack_users (owner_id, id, name, is_bot, deleted) values ($1, 'UMAYA', 'Maya Chen', false, false)", [OWNER_ID]);
-    await db.run("insert into meetings (id, owner_id, external_id, title, started_at, action_items) values ('fathom:7', $1, '7', 'Weekly', $2, $3)", [
-      OWNER_ID,
-      NOW,
-      JSON.stringify([{ text: "Send the assets", who: "Maya Chen", mine: false, done: false }]),
-    ]);
+  /** A call with one action item, for whoever Fathom named. */
+  const callFor = async (who: string) => {
+    await db.run("insert into meetings (id, owner_id, external_id, title, started_at, action_items) values ('fathom:7', $1, '7', 'Weekly', $2, $3)", [OWNER_ID, NOW, JSON.stringify([{ text: "Send the assets", who, mine: false, done: false }])]);
     await suggestion("s_call", { title: "Send the assets", src: ["meeting", "fathom:7"], key: "fathom:7:action:0" });
-    expect((await loadState(db, alex, now)).review.map((g) => [g.forName, g.assignee])).toEqual([["Maya Chen", "slack:UMAYA"]]);
+  };
+  const inReview = async () => (await loadState(db, alex, now)).review.map((g) => [g.forName, g.assignee, g.outside]);
+
+  it("starts a call's action item with the colleague Fathom named when they are in Slack", async () => {
+    // A colleague: her address is at the logins' own company.
+    await db.run("insert into slack_users (owner_id, id, name, email, is_bot, deleted) values ($1, 'UMAYA', 'Maya Chen', 'Maya@Example.com', false, false)", [OWNER_ID]);
+    await callFor("Maya Chen");
+    expect(await inReview()).toEqual([["Maya Chen", "slack:UMAYA", ""]]);
+  });
+
+  it("gives a call's action item for someone outside the team to Alex, saying who to follow up with, and never adds or messages them", async () => {
+    // Clients: one in a shared channel, whose address Slack does not give, and a guest with another company's.
+    await db.run("insert into slack_users (owner_id, id, name, email, is_bot, deleted) values ($1, 'UDANA', 'Dana Okafor', null, false, false), ($1, 'UPRIYA', 'Priya Nair', 'priya@client.example', false, false)", [OWNER_ID]);
+    await callFor("Dana Okafor");
+    expect(await inReview()).toEqual([["Dana Okafor", `user:${alex}`, "Dana Okafor"]]);
+    const list = () => db.query("select name from team_members where owner_id = $1 order by name", [OWNER_ID]);
+    const before = await list();
+    await act(alex, "acceptSuggestion", "s_call");
+    const made = (await loadState(db, alex, now)).tasks.find((t) => t.title === "Send the assets")!;
+    expect([made.assigneeName, made.outside]).toEqual(["Alex", "Dana Okafor"]);
+    expect(made.history?.at(-1)?.what).toBe("Assigned to Alex · For Dana Okafor, outside the team");
+    expect(await list()).toEqual(before);
+    expect(await db.query("select id from outbox")).toEqual([]);
+  });
+
+  it("keeps someone outside the team on a ticket made or changed by hand, and tells whoever has it", async () => {
+    await db.run("insert into connections (owner_id, provider, secret, label, connected_at) values ($1, 'slack', $2, 'Alex', $3)", [alex, seal("a-login"), NOW]);
+    await act(alex, "createTicket", ticket({ title: "Get the lead list", assignee: "member:u_luis", outside: "  Dana Okafor ", notify: ["slack"] }));
+    const find = async () => (await loadState(db, alex, now)).tasks.find((t) => t.title === "Get the lead list")!;
+    expect((await find()).outside).toBe("Dana Okafor");
+    const [told] = await db.query<{ body: string; details: unknown }>("select body, details from outbox");
+    expect(told.body).toContain("Follow up with Dana Okafor, outside the team");
+    expect(JSON.stringify(told.details)).toContain("Follow up with Dana Okafor, outside the team");
+    await act(alex, "updateTicket", (await find()).id, { outside: "" });
+    expect([(await find()).outside, (await find()).history?.at(-1)?.what]).toEqual(["", "For nobody outside the team"]);
+    // A change to something else leaves it alone.
+    await act(alex, "updateTicket", (await find()).id, { outside: "Priya Nair" });
+    await act(alex, "updateTicket", (await find()).id, { title: "Get the lead list" , due: "2026-10-12" });
+    expect((await find()).outside).toBe("Priya Nair");
   });
 });
 

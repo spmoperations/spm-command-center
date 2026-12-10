@@ -1,13 +1,14 @@
 // Chasing open tasks, from the team's plan to keep them visible. "Send reminder" on the board sends
 // one person a Slack direct message with all their open tasks, from the account of whoever clicks it.
 // And the daily task digest: at 9:00 Amsterdam time on
-// weekdays, one message in the team's channel (#spm-tasks) tags everyone with open tasks and lists
-// them, overdue first, asking for replies in its thread. It is posted from the Slack account of the
-// login picked in Settings, through the outbox like every message. Off until turned on; for a first
+// weekdays, one message in the team's channel (#spm-tasks) says how many tasks each person has open
+// and overdue, and its thread has a message per person: tagged, with their tasks, overdue first,
+// asking for replies there. It is posted from the Slack account of the login picked in Settings,
+// through the outbox like every message. Off until turned on; for a first
 // test it can be narrowed to a few people, and posted at once. Plain code: no AI. The words are in
 // core/chase.ts, which the reminder shares.
 import crypto from "node:crypto";
-import { digestIsDue, digestMessage, inAmsterdam, reminderMessage, type ChasePerson } from "@/core/chase";
+import { digestIsDue, digestMessages, inAmsterdam, reminderMessage, type ChasePerson } from "@/core/chase";
 import { ticketLink } from "@/core/delegation";
 import type { DigestState } from "@/core/types";
 import type { Db } from "./db";
@@ -36,8 +37,8 @@ async function settingsOf(db: Db, lock = false): Promise<SettingsRow> {
  * login's. `only` narrows it to those people (TeamPerson ids); empty is everyone.
  */
 export async function openTasksByPerson(db: Db, only: string[] = []): Promise<ChasePerson[]> {
-  const rows = await db.query<{ id: string; who: string; number: number | null; title: string; project: string; due: string; holder: string | null }>(
-    `select id, case when delegated_to is not null then 'member:' || delegated_to else 'user:' || assignee_user end as who, number, title, project, due, delegated_name as holder
+  const rows = await db.query<{ id: string; who: string; number: number | null; title: string; project: string; outside: string; due: string; holder: string | null }>(
+    `select id, case when delegated_to is not null then 'member:' || delegated_to else 'user:' || assignee_user end as who, number, title, project, outside, due, delegated_name as holder
      from tasks where owner_id = $1 and not done and mode = 'professional' and (delegated_to is not null or assignee_user is not null)
      order by number`,
     [TEAM],
@@ -49,7 +50,7 @@ export async function openTasksByPerson(db: Db, only: string[] = []): Promise<Ch
     const known = slack.get(r.who);
     const person = people.get(r.who) ?? { name: known?.name ?? r.holder ?? "Someone", slackId: known?.slackId ?? null, tasks: [] };
     const ticket = ticketName(r.number);
-    person.tasks.push({ id: r.id, ticket, title: r.title, client: r.project, due: r.due, link: ticketLink(ticket) ?? "" });
+    person.tasks.push({ id: r.id, ticket, title: r.title, client: r.project, outside: r.outside, due: r.due, link: ticketLink(ticket) ?? "" });
     people.set(r.who, person);
   }
   return [...people.values()];
@@ -71,13 +72,15 @@ export async function digestState(db: Db, now = new Date()): Promise<DigestState
     `select u.id, u.name from users u where u.id in (${teamUsersSql("$1")}) and exists (select 1 from connections c where c.owner_id = u.id and c.provider = 'slack') order by (u.id = $1) desc, u.name`,
     [TEAM],
   );
+  const { summary, thread } = digestMessages(await openTasksByPerson(db, s.only_people ?? []), inAmsterdam(now).day);
   return {
     enabled: s.enabled,
     channel: s.channel_id ? { id: s.channel_id, name: s.channel_name ?? s.channel_id } : null,
     postAs: s.post_as,
     onlyPeople: s.only_people ?? [],
     lastDay: s.last_day,
-    preview: digestMessage(await openTasksByPerson(db, s.only_people ?? []), inAmsterdam(now).day),
+    preview: summary,
+    previewThread: thread,
     channels: channels.sort((a, b) => a.name.localeCompare(b.name)),
     posters,
   };
@@ -96,23 +99,32 @@ function asBlocks(text: string): { type: "section"; text: { type: "mrkdwn"; text
   return blocks.map((b) => ({ type: "section", text: { type: "mrkdwn", text: b || " " } }));
 }
 
-/** Queues the digest from the posting login's Slack account, in the channel. Throws what stops it. */
+/**
+ * Queues the digest from the posting login's Slack account: the message in the channel, then each
+ * person's in its thread (`after_id`: they wait for it, and are dropped if it cannot be sent).
+ * Throws what stops it.
+ */
 async function queue(db: Db, s: SettingsRow, now: Date): Promise<void> {
   if (!s.channel_id) throw new Error("Pick the channel the digest goes to.");
   if (!s.post_as) throw new Error("Pick whose Slack account posts the digest.");
   const [slack] = await db.query<{ ok: boolean }>("select true as ok from connections where owner_id = $1 and provider = 'slack'", [s.post_as]);
   if (!slack) throw new Error("The login that posts the digest has not connected Slack. Pick another, or connect it.");
-  const text = digestMessage(await openTasksByPerson(db, s.only_people ?? []), inAmsterdam(now).day);
+  const { summary, thread } = digestMessages(await openTasksByPerson(db, s.only_people ?? []), inAmsterdam(now).day);
   const where = `#${s.channel_name ?? "channel"}`;
-  await db.run("insert into outbox (id, owner_id, source, target, to_name, ctx, body, created_at, details) values ($1, $2, 'slack', $3, $4, $4, $5, $6, $7::jsonb)", [
-    `o_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
-    s.post_as,
-    s.channel_id,
-    where,
-    text,
-    now.getTime(),
-    JSON.stringify({ blocks: asBlocks(text) }),
-  ]);
+  const newId = () => `o_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+  const first = newId();
+  // Written a millisecond apart: the outbox sends them in that order.
+  for (const [k, text] of [summary, ...thread].entries())
+    await db.run("insert into outbox (id, owner_id, source, target, to_name, ctx, body, created_at, details, after_id) values ($1, $2, 'slack', $3, $4, $4, $5, $6, $7::jsonb, $8)", [
+      k ? newId() : first,
+      s.post_as,
+      s.channel_id,
+      where,
+      text,
+      now.getTime() + k,
+      JSON.stringify({ blocks: asBlocks(text) }),
+      k ? first : null,
+    ]);
 }
 
 /**

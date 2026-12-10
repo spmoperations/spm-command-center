@@ -1,7 +1,7 @@
 // Finding the part of a call where an action item was said, and laying out what the AI wrote.
 import { describe, expect, it } from "vitest";
 import { SYSTEM } from "@/prompts/call-context";
-import { excerptFor, MOST_EXCERPT_CHARS, secondsOf, shortTitle, writeupText, type TranscriptLine } from "./call-context";
+import { excerptFor, MOST_EXCERPT_CHARS, plainTitle, secondsOf, shortTitle, writeupText, type TranscriptLine } from "./call-context";
 
 describe("what a task from a call is about", () => {
   it("reads times in the call", () => {
@@ -55,6 +55,18 @@ describe("what a task from a call is about", () => {
     expect(shortTitle("  Send   the report  ")).toBe("Send the report");
     // One long word: cut where it must be.
     expect(shortTitle("x".repeat(200), 50)).toBe(`${"x".repeat(49)}…`);
+  });
+
+  it("writes out a note taker's shorthand, and leaves other words alone", () => {
+    expect(plainTitle("Follow up w/ Ana re: Northside deals b/c of the audit")).toBe("Follow up with Ana about Northside deals because of the audit");
+    expect(plainTitle("Plan 8-wk cohort w/o calls; f/u w/Ben")).toBe("Plan 8-week cohort without calls; follow up with Ben");
+    expect(plainTitle("Share the reel with Harbor; prepare Q1 plan")).toBe("Share the reel with Harbor; prepare Q1 plan");
+  });
+
+  it("asks the model for a title that is clear on its own, in full words", () => {
+    expect(SYSTEM).toMatch(/From it alone, someone who was not on the call must understand what has to be done/);
+    expect(SYSTEM).toMatch(/at most 60 characters/);
+    expect(SYSTEM).toMatch(/never note-taker's shorthand/);
   });
 
   it("tells the model to write dates, not today or a weekday on its own, as the task is read days later", () => {

@@ -40,7 +40,7 @@ A message is a real task when someone needs something done: an action, a deliver
 For each message, decide:
 - is_task: true only for a real task.
 - confidence: 0 to 100, how sure you are that it is a real task. Be strict: anything vague stays below 60.
-- title: the task as a short instruction that starts with a verb, under 80 characters, naming the thing to do (not "Reply to Maya").
+- title: the line people see on the task board, usually without opening the task. From it alone, someone who never saw the conversation must understand what has to be done. It starts with a verb and names the thing to do and the client, person or product it is for (not "Reply to Maya"). It says one thing in four to ten plain words, at most 60 characters, with words written out in full: no shorthand such as "w/" or "re:".
 - summary: one or two sentences: who asked whom, for what, and any deadline, so someone who never saw the conversation understands it.
 - for_whom: "owner" when it is the inbox owner's to do; the name of someone on the team when the message clearly gives it to them; "unclear" otherwise.
 - already_done: true when the later messages show it was done or answered; done_evidence says what shows it.
@@ -52,7 +52,7 @@ export const FIELDS = {
   id: "The id of the message being judged, exactly as given",
   is_task: "True only when someone needs something done",
   confidence: "0 to 100: how sure it is a real task",
-  title: "Starts with a verb, under 80 characters, names the thing to do",
+  title: "Clear on its own: starts with a verb, names the thing and who it is for, plain full words, no shorthand, at most 60 characters",
   summary: "One or two sentences: who asked whom, for what, by when",
   for_whom: '"owner", a team member\'s name, or "unclear"',
   already_done: "True when the later messages show it was done or answered",
