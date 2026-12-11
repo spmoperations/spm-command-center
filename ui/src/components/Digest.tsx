@@ -35,7 +35,7 @@ export function DigestSettings({ app }: { app: App }) {
         </span>
       </div>
       <p className="set-intro">
-        One short message in the team&apos;s channel at 9:00 Amsterdam time on weekdays: the day, and how many tasks each person has open and overdue. In its thread, one message per person tags them and lists their tasks, overdue first. It skips people with nothing open.
+        One short message in the team&apos;s channel at 9:00 Amsterdam time on weekdays: the day, and how many tasks each person has open and overdue. In its thread, one message lists everyone&apos;s tasks: each person is tagged above their own, overdue first. It skips people with nothing open.
         {d.lastDay ? ` Last posted for ${d.lastDay}.` : ""}
       </p>
       <div className="digest-body">
@@ -81,12 +81,14 @@ export function DigestSettings({ app }: { app: App }) {
           <pre className="digest-preview">{readable(app, d.preview)}</pre>
           {d.previewThread.length > 0 && (
             <div className="digest-thread">
-              <span className="muted">In its thread</span>
-              {d.previewThread.map((text, k) => (
-                <pre key={k} className="digest-preview">
-                  {readable(app, text)}
-                </pre>
-              ))}
+              <span className="muted">In its thread, one message</span>
+              <div className="digest-preview">
+                {d.previewThread.map((text, k) => (
+                  <pre key={k} className="digest-part">
+                    {readable(app, text)}
+                  </pre>
+                ))}
+              </div>
             </div>
           )}
         </div>

@@ -25,9 +25,11 @@ const refused = (who: string, type: string, ...args: unknown[]) =>
   );
 const ticket = (input: Partial<TicketInput>): TicketInput => ({ title: "Cut the Harbor reel", description: "", assignee: "member:u_luis", client: "Harbor", due: "", status: "open", notify: [], ...input });
 const outbox = () =>
-  db.query<{ id: string; after_id: string | null; owner_id: string; target: string; to_name: string; ctx: string; body: string; details: { blocks?: { text: { text: string } }[] } | null }>(
+  db.query<{ id: string; after_id: string | null; owner_id: string; target: string; to_name: string; ctx: string; body: string; details: { blocks?: { type: string; text?: { text: string }; expand?: boolean }[] } | null }>(
     "select id, after_id, owner_id, target, to_name, ctx, body, details from outbox order by created_at, id",
   );
+/** What a queued message looks like in Slack: its blocks' words, with a line between two people. */
+const looks = (m: Awaited<ReturnType<typeof outbox>>[number]) => (m.details?.blocks ?? []).map((b) => (b.type === "divider" ? "---" : b.text?.text)).join("\n");
 // Monday 12 Oct 2026, summer time: 9:00 in Amsterdam is 7:00 UTC.
 const monday = (hhmm: string) => new Date(`2026-10-12T${hhmm}:00+02:00`);
 
@@ -64,7 +66,7 @@ describe("Send reminder", () => {
     expect(message.body).toContain("Can you reply per number with: done / new ETA / blocked (+ by what)?");
     expect(message.body).not.toContain("Done already");
     // Laid out, so Slack does not add a preview of each link; the same words.
-    expect(message.details?.blocks?.map((b) => b.text.text).join("\n")).toBe(message.body);
+    expect(looks(message)).toBe(message.body);
     const history = await db.query<{ what: string; by_name: string }>(
       "select e.what, e.by_name from ticket_events e join tasks t on t.id = e.task_id where t.delegated_to = 'u_luis' and e.what = 'Reminder sent on Slack' order by t.number",
     );
@@ -133,30 +135,52 @@ describe("the daily task digest", () => {
     expect(digest.previewThread.map((t) => t.split("\n")[0])).toEqual(["*Alex* · 1 open, 0 overdue", "<@ULUIS> · 2 open, 1 overdue"]);
   });
 
-  it("posts at 9:00 Amsterdam time on a weekday, once, from the chosen login's Slack: the counts in the channel, each person's tasks in its thread", async () => {
+  it("posts at 9:00 Amsterdam time on a weekday, once, from the chosen login's Slack: the counts in the channel, everyone's tasks in one message in its thread", async () => {
     await act(alex, "setDigest", { channelId: "C_TASKS", postAs: alex, enabled: true });
     expect(await postDigest(db, monday("08:59"))).toBe("not due");
     expect(await postDigest(db, monday("09:00"))).toBe("posted");
     expect(await postDigest(db, monday("09:05"))).toBe("not due");
-    const [message, ...thread] = await outbox();
+    const [message, reply, ...more] = await outbox();
+    expect(more).toEqual([]);
     expect(message).toMatchObject({ owner_id: alex, target: "C_TASKS", to_name: "#spm-tasks", after_id: null });
     expect(message.body).toContain("• *Alex*: 1 open, 0 overdue\n• *Luis Ramos*: 2 open, 1 overdue");
     expect(message.body).not.toContain("Harbor reel");
-    // In its thread: they wait for it, and go to the same channel from the same account.
-    expect(thread.map((t) => [t.owner_id, t.target, t.after_id, t.body.split("\n")[0]])).toEqual([
-      [alex, "C_TASKS", message.id, "*Alex* · 1 open, 0 overdue"],
-      [alex, "C_TASKS", message.id, "<@ULUIS> · 2 open, 1 overdue"],
-    ]);
-    expect(thread[1].body).toMatch(/:warning: \*Overdue\*\n1\. <[^|]+\|Cut the Harbor reel>\n\s+Harbor · due Thu, Oct 1\n\n\*Coming up\*\n2\. <[^|]+\|Write the hooks>\n\s+due Tue, Oct 20$/);
-    expect(thread[1].body).not.toContain("Done already");
-    // Laid out, so Slack does not add a preview of each task's link; the same words.
-    for (const m of [message, ...thread]) expect(m.details?.blocks?.map((b) => b.text.text).join("\n")).toBe(m.body);
+    // In its thread: it waits for it, and goes to the same channel from the same account. Its notification tags everyone.
+    expect(reply).toMatchObject({ owner_id: alex, target: "C_TASKS", after_id: message.id, body: "Open tasks for *Alex*, <@ULUIS>" });
+    // Each person's tasks under their own tag, with a line between two people.
+    const [first, second, ...others] = looks(reply).split("\n---\n");
+    expect(others).toEqual([]);
+    expect(first).toMatch(/^\*Alex\* · 1 open, 0 overdue\n\n\*No due date, please add one\*\n1\. <[^|]+\|Book the studio>\n\s+Harbor$/);
+    expect(second).toMatch(/^<@ULUIS> · 2 open, 1 overdue\n\n:warning: \*Overdue\*\n1\. <[^|]+\|Cut the Harbor reel>\n\s+Harbor · due Thu, Oct 1\n\n\*Coming up\*\n2\. <[^|]+\|Write the hooks>\n\s+due Tue, Oct 20$/);
+    expect(looks(reply)).not.toContain("Done already");
+    // Laid out, so Slack does not add a preview of each task's link, and not folded behind "See more".
+    expect(looks(message)).toBe(message.body);
+    for (const b of [message, reply].flatMap((m) => m.details?.blocks ?? [])) expect(b.type === "divider" || b.expand).toBe(true);
     // Not on Saturday or Sunday.
     expect(await postDigest(db, new Date("2026-10-17T09:00:00+02:00"))).toBe("not due");
-    expect(await outbox()).toHaveLength(3);
+    expect(await outbox()).toHaveLength(2);
   });
 
-  it("reaches Slack as one message in the channel with the rest in its thread, in order", async () => {
+  it("goes over into another message only when it is more than Slack takes in one, with nobody's tasks left out", async () => {
+    // 60 tasks with long names for Luis, and 60 for Alex: too much for one message together.
+    const long = "Plan the shoot ".repeat(8).trim();
+    for (const [k, to] of Array.from({ length: 120 }, (_, n) => [n, n % 2 ? `user:${alex}` : "member:u_luis"] as const)) await act(alex, "createTicket", ticket({ title: `${long} ${k}`, assignee: to }));
+    await act(alex, "setDigest", { channelId: "C_TASKS", postAs: alex, enabled: true });
+    expect(await postDigest(db, monday("09:00"))).toBe("posted");
+    const [message, ...thread] = await outbox();
+    expect(thread.map((t) => [t.after_id, t.body])).toEqual([
+      [message.id, "Open tasks for *Alex*"],
+      [message.id, "Open tasks for <@ULUIS>"],
+    ]);
+    for (const t of thread) {
+      expect(t.details!.blocks!.length).toBeLessThanOrEqual(50);
+      for (const b of t.details!.blocks!) expect(b.text?.text.length ?? 0).toBeLessThanOrEqual(3000);
+    }
+    const all = thread.map(looks).join("\n");
+    for (let k = 0; k < 120; k++) expect(all).toContain(`${long} ${k}>`);
+  });
+
+  it("reaches Slack as one message in the channel and one in its thread, in order", async () => {
     await act(alex, "setDigest", { channelId: "C_TASKS", postAs: alex, enabled: true });
     await postDigest(db, monday("09:00"));
     const posted: Record<string, unknown>[] = [];
@@ -176,9 +200,9 @@ describe("the daily task digest", () => {
     }
     expect(posted.map((p) => [p.method, p.channel, p.thread_ts, p.unfurl_links, String(p.text).split("\n")[0]])).toEqual([
       ["chat.postMessage", "C_TASKS", undefined, false, "Good morning team :sunny:"],
-      ["chat.postMessage", "C_TASKS", "171.1", false, "*Alex* · 1 open, 0 overdue"],
-      ["chat.postMessage", "C_TASKS", "171.1", false, "<@ULUIS> · 2 open, 1 overdue"],
+      ["chat.postMessage", "C_TASKS", "171.1", false, "Open tasks for *Alex*, <@ULUIS>"],
     ]);
+    expect(JSON.parse(String(posted[1].blocks)).map((b: { type: string }) => b.type)).toEqual(["section", "divider", "section"]);
   });
 
   it("for a first test, covers only the people picked, and Post now posts at once and counts for the day", async () => {
@@ -188,7 +212,7 @@ describe("the daily task digest", () => {
     const [message, ...thread] = await outbox();
     expect(message.body).toContain("*Alex*: 1 open, 0 overdue");
     expect(message.body).not.toContain("Luis");
-    expect(thread.map((t) => t.body.split("\n")[0])).toEqual(["*Alex* · 1 open, 0 overdue"]);
+    expect(thread.map((t) => [t.body, looks(t).split("\n")[0]])).toEqual([["Open tasks for *Alex*", "*Alex* · 1 open, 0 overdue"]]);
     // Turned on that day: 9:00 does not post it again.
     await act(alex, "setDigest", { enabled: true });
     expect(await postDigest(db, monday("09:00"))).toBe("not due");

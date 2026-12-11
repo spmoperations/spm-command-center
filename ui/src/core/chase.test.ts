@@ -32,10 +32,10 @@ describe("chasing open tasks", () => {
   it("names who a task is for outside the team, next to its client", () => {
     const leads = { ...task("SPM-1", "List the leads to call back", "2026-12-09", "Northside"), outside: "Rene Park" };
     expect(reminderMessage("<@U1>", [leads, { ...leads, client: "" }], TODAY)).toContain("List the leads to call back> (Northside, for Rene Park), due Wed, Dec 9\n2. <https://cc.example/tasks?task=SPM-1|List the leads to call back> (for Rene Park), due");
-    expect(digestMessages([{ name: "Maya", slackId: "U1", tasks: [leads] }], TODAY).thread[0]).toContain("Northside · for Rene Park · due Wed, Dec 9");
+    expect(digestMessages([{ name: "Maya", slackId: "U1", tasks: [leads] }], TODAY).thread[0].text).toContain("Northside · for Rene Park · due Wed, Dec 9");
   });
 
-  it("writes the digest: the day and everyone's counts in the channel, and each person's tasks in the thread", () => {
+  it("writes the digest: the day and everyone's counts in the channel, and a part per person for the thread", () => {
     const { summary, thread } = digestMessages(
       [
         { name: "Maya", slackId: "UQ1", tasks: [task("SPM-7", "Cut the reel", "2026-12-09", "Harbor"), task("SPM-8", "Fix the hook", "2026-12-02"), task("SPM-9", "Plan the shoot", "")] },
@@ -57,8 +57,8 @@ describe("chasing open tasks", () => {
       ].join("\n"),
     );
     expect(thread).toEqual([
-      ["*daniel* · 1 open, 0 overdue", "", "*No due date, please add one*", "1. <https://cc.example/tasks?task=SPM-3|Edit / cut>", "\u2003\u2002R&amp;D"].join("\n"),
-      [
+      { tag: "*daniel*", text: ["*daniel* · 1 open, 0 overdue", "", "*No due date, please add one*", "1. <https://cc.example/tasks?task=SPM-3|Edit / cut>", "\u2003\u2002R&amp;D"].join("\n") },
+      { tag: "<@UQ1>", text: [
         "<@UQ1> · 3 open, 1 overdue",
         "",
         ":warning: *Overdue*",
@@ -71,7 +71,7 @@ describe("chasing open tasks", () => {
         "",
         "*No due date, please add one*",
         "3. <https://cc.example/tasks?task=SPM-9|Plan the shoot>",
-      ].join("\n"),
+      ].join("\n") },
     ]);
     expect(digestMessages([{ name: "Q", slackId: "U1", tasks: [] }], TODAY)).toEqual({ summary: "Good morning team :sunny: All clear for Mon, Dec 7 :white_check_mark: Nobody has open tasks.", thread: [] });
   });

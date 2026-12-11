@@ -980,6 +980,8 @@ img.avatar { object-fit: cover; background: var(--surface-2); }
 .digest-preview { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; max-height: 22em; overflow: auto; }
 .digest-thread { display: grid; grid-auto-rows: max-content; gap: 8px; margin: 8px 0 0 6px; padding-left: 12px; border-left: 2px solid var(--line); max-height: 30em; overflow: auto; }
 .digest-thread .digest-preview { max-height: none; }
+.digest-part { margin: 0; font-size: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.digest-part + .digest-part { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .digest-people { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .digest-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .digest-body { padding: 0 16px 16px; display: grid; gap: 12px; }

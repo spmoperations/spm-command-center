@@ -512,7 +512,7 @@ export interface DigestState {
   onlyPeople: string[];
   /** The last day (Amsterdam) it went out. */
   lastDay: string | null;
-  /** How it would read if it went out now: the message in the channel, and each person's in its thread. */
+  /** How it would read if it went out now: the message in the channel, and the one in its thread, a part per person. */
   preview: string;
   previewThread: string[];
   /** The channels it can go to, and the logins with Slack connected that can post it. */
