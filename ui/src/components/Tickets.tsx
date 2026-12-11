@@ -28,8 +28,16 @@ export const LineChip = ({ line }: { line: TaskLine }) => <span className={`chip
 /** Who a ticket is for outside the team, whom the person it is assigned to follows up with. */
 export const OutsideChip = ({ name }: { name: string }) => (
   <span className="chip tk-outside" title={`${name} is not on the team: whoever this is assigned to follows up with them`}>
-    For {name}
+    Task for {name}
   </span>
+);
+
+/** The same, said in full where a ticket is read: right above its description, so it is the first thing seen. `holder` is who has it. */
+export const OutsideNote = ({ name, holder, children }: { name: string; holder?: string; children?: React.ReactNode }) => (
+  <p className="tk-outside-note">
+    <strong>Task for {name}</strong>, who is not on our team. {holder ? `${holder} has it and follows up with them.` : "Please follow up with them."}
+    {children}
+  </p>
 );
 
 export function StatusPill({ status }: { status: TicketStatus }) {
@@ -349,6 +357,7 @@ export function TicketForm({
           <span className="label">Title</span>
           <input className="f" value={t.title} required autoFocus onChange={(e) => set({ title: e.target.value })} />
         </label>
+        {t.outside?.trim() && <OutsideNote name={t.outside.trim()} holder={people.find((p) => p.id === t.assignee)?.name ?? "Whoever it is assigned to"} />}
         <label className="tk-field">
           <span className="label">Description</span>
           <textarea className="f" rows={5} value={t.description} placeholder="Context, links, what done looks like." onChange={(e) => set({ description: e.target.value })} />
@@ -400,11 +409,7 @@ export function TicketForm({
           <label className="tk-field tk-wide">
             <span className="label">For someone outside the team (optional)</span>
             <input className="f" value={t.outside ?? ""} maxLength={120} placeholder="Their name, such as a client's own person" onChange={(e) => set({ outside: e.target.value })} />
-            {t.outside?.trim() && (
-              <span className="muted tk-hint">
-                {people.find((p) => p.id === t.assignee)?.name ?? "Whoever it is assigned to"} has the task and follows up with {t.outside.trim()}, who is not messaged.
-              </span>
-            )}
+            {t.outside?.trim() && <span className="muted tk-hint">The task says it is for {t.outside.trim()}. They are not messaged.</span>}
           </label>
         </div>
         {(!assigned || t.assignee !== start.assignee) && <NotifyChoice people={people} assignee={t.assignee} value={t.notify ?? []} onChange={(notify) => set({ notify })} />}

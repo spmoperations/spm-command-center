@@ -64,8 +64,8 @@ export const CHANNEL_PICK = "channel:";
 export const canAssignInChat = (c: { ctx: string; source?: string }) =>
   c.source !== "telegram" && c.source !== "gmail" && (c.ctx.startsWith("#") || c.ctx === "Group message");
 
-/** What a task for someone outside the team asks of whoever has it. */
-export const followUpWords = (outside: string | undefined) => (outside?.trim() ? `Follow up with ${outside.trim()}, outside the team` : "");
+/** What a task for someone outside the team says to whoever has it: whose it really is, and what is asked of them. */
+export const outsideWords = (outside: string | undefined) => (outside?.trim() ? `Task for ${outside.trim()}, who is not on our team. Please follow up with them.` : "");
 
 /**
  * The message that announces a task. It starts by tagging the person (`who`, as Slack's
@@ -74,11 +74,11 @@ export const followUpWords = (outside: string | undefined) => (outside?.trim() ?
  */
 export function assignmentText(o: { where: AssignWhere; who: string; title: string; due: string; note: string; pri?: Priority; project?: string; outside?: string }): string {
   const head = o.who ? `${o.who} new task for you: ${o.title}` : o.where === "dm" ? `New task for you: ${o.title}` : `New task: ${o.title}`;
-  // What the task is, when it is due if it has a date, how much it matters and what it belongs to,
-  // then the note. The task's description is not here: it follows as a reply in this message's thread.
+  // What the task is, who it is for when they are outside the team, when it is due if it has a date,
+  // how much it matters and what it belongs to, then the note. The task's description is not here: it follows as a reply in this message's thread.
   const due = o.due ? `Due ${parseDay(o.due).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}` : "";
-  const facts = [due, o.pri ? `${PRIORITY_NAME[o.pri]} priority` : "", o.project?.trim() ?? "", followUpWords(o.outside)].filter(Boolean).join(" · ");
-  return [[head, facts].filter(Boolean).join("\n"), o.note.trim()].filter(Boolean).join("\n\n");
+  const facts = [due, o.pri ? `${PRIORITY_NAME[o.pri]} priority` : "", o.project?.trim() ?? ""].filter(Boolean).join(" · ");
+  return [[head, outsideWords(o.outside), facts].filter(Boolean).join("\n"), o.note.trim()].filter(Boolean).join("\n\n");
 }
 
 /** Slack reads &, < and > as markup: written out, they show as themselves. */
@@ -89,18 +89,19 @@ export type SlackBlock = { type: "section"; text: { type: "mrkdwn"; text: string
 
 /**
  * The same message as `assignmentText`, laid out for Slack: the tag and "New task for you" on
- * the first line, the task in bold with its note under it, then one quiet line with its number,
+ * the first line, the task in bold with who it is for outside the team and its note under it, then one quiet line with its number,
  * when it is due, how much it matters and what it belongs to. With `link`, the task's name is the
  * link to it. `tag` is Slack's <@id>, or a name; `ticket` is its number, such as SPM-23.
  */
 export function assignmentBlocks(o: { tag: string; title: string; ticket?: string; due: string; note: string; pri?: Priority; project?: string; outside?: string; link?: string }): SlackBlock[] {
   const due = o.due ? `Due *${parseDay(o.due).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}*` : "";
   const note = slackSafe(o.note.trim()).slice(0, 2500);
-  const facts = [o.ticket ? `*${o.ticket}*` : "", due, o.pri ? `${PRIORITY_NAME[o.pri]} priority` : "", slackSafe(o.project?.trim() ?? ""), slackSafe(followUpWords(o.outside))].filter(Boolean);
+  const facts = [o.ticket ? `*${o.ticket}*` : "", due, o.pri ? `${PRIORITY_NAME[o.pri]} priority` : "", slackSafe(o.project?.trim() ?? "")].filter(Boolean);
+  const outside = slackSafe(outsideWords(o.outside));
   const title = o.link ? `<${o.link}|${slackSafe(o.title)}>` : slackSafe(o.title);
   return [
     { type: "section", text: { type: "mrkdwn", text: o.tag ? `${o.tag} *New task for you*` : "*New task*" } },
-    { type: "section", text: { type: "mrkdwn", text: `*${title}*${note ? `\n${note}` : ""}` } },
+    { type: "section", text: { type: "mrkdwn", text: [`*${title}*`, outside && `_${outside}_`, note].filter(Boolean).join("\n") } },
     ...(facts.length ? [{ type: "context" as const, elements: [{ type: "mrkdwn" as const, text: facts.join("  ·  ") }] }] : []),
   ];
 }

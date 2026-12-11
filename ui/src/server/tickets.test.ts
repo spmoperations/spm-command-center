@@ -6,6 +6,7 @@ import type { Db } from "./db";
 import { applyAction, loadState, OWNER_ID } from "./repo";
 import { seal } from "./secrets";
 import { NOW, reset, seed, testDb } from "./testing";
+import { personNamed } from "./tickets";
 
 let db: Db;
 const now = new Date(NOW);
@@ -446,14 +447,37 @@ describe("who a ticket can be for", () => {
     expect(await db.query("select id from outbox")).toEqual([]);
   });
 
+  it("never takes someone for a person on the team who only shares their first name", async () => {
+    // A client's Luis, and the team's Luis Ramos.
+    await callFor("Luis Ortega");
+    expect(await inReview()).toEqual([["Luis Ortega", `user:${alex}`, "Luis Ortega"]]);
+  });
+
+  it("nor for a colleague in Slack who only shares it", async () => {
+    await db.run("insert into slack_users (owner_id, id, name, email, is_bot, deleted) values ($1, 'UDW', 'Dana Whitfield', 'dw@example.com', false, false)", [OWNER_ID]);
+    await callFor("Dana Okafor");
+    expect(await inReview()).toEqual([["Dana Okafor", `user:${alex}`, "Dana Okafor"]]);
+  });
+
+  it("knows a person whose last name is left out, cut short or spelled another way", () => {
+    const team = ["Luis Ramos", "Jonas Meijer", "Tomas", "Žana Čović", "Ana Maria Lindqvist"].map((name) => ({ id: name, name, role: "", login: false, slack: true, telegram: false }));
+    const who = (name: string) => personNamed(team, name)?.name ?? null;
+    expect(["Luis", "Luis R.", "Luis Ramoz", "luis ramos"].map(who)).toEqual(Array(4).fill("Luis Ramos"));
+    expect(["Jonas Meyer", "Jonas Meij", "Jonas Meijers"].map(who)).toEqual(Array(3).fill("Jonas Meijer"));
+    expect(["Tomas Berg", "Zana Covic", "Ana Lindqvist"].map(who)).toEqual(["Tomas", "Žana Čović", "Ana Maria Lindqvist"]);
+    // Other people.
+    expect(["Luis Ortega", "Jonas Keller", "Ana Petrova", "Rene Park", ""].map(who)).toEqual([null, null, null, null, null]);
+  });
+
   it("keeps someone outside the team on a ticket made or changed by hand, and tells whoever has it", async () => {
     await db.run("insert into connections (owner_id, provider, secret, label, connected_at) values ($1, 'slack', $2, 'Alex', $3)", [alex, seal("a-login"), NOW]);
     await act(alex, "createTicket", ticket({ title: "Get the lead list", assignee: "member:u_luis", outside: "  Dana Okafor ", notify: ["slack"] }));
     const find = async () => (await loadState(db, alex, now)).tasks.find((t) => t.title === "Get the lead list")!;
     expect((await find()).outside).toBe("Dana Okafor");
     const [told] = await db.query<{ body: string; details: unknown }>("select body, details from outbox");
-    expect(told.body).toContain("Follow up with Dana Okafor, outside the team");
-    expect(JSON.stringify(told.details)).toContain("Follow up with Dana Okafor, outside the team");
+    // Said straight under the task's name, before anything else about it.
+    expect(told.body).toMatch(/Get the lead list \(SPM-\d+\)\nTask for Dana Okafor, who is not on our team\. Please follow up with them\.\n/);
+    expect(JSON.stringify(told.details)).toMatch(/Get the lead list>?\*\\n_Task for Dana Okafor, who is not on our team\. Please follow up with them\._/);
     await act(alex, "updateTicket", (await find()).id, { outside: "" });
     expect([(await find()).outside, (await find()).history?.at(-1)?.what]).toEqual(["", "For nobody outside the team"]);
     // A change to something else leaves it alone.

@@ -62,8 +62,8 @@ function dueWords(t: ChaseTask, today: string): string {
   if (!t.due) return ", no due date, please add one";
   return `, due ${dayName(t.due)}${isOverdueOn(t, today) ? " :warning: overdue" : ""}`;
 }
-/** Its client, and who it is for outside the team: "Harbor", "for Rene Park". */
-const aboutWords = (t: ChaseTask) => [t.client, t.outside && `for ${t.outside}`].filter((w): w is string => Boolean(w));
+/** Its client, and who it is for outside the team: "Harbor", "task for Rene Park". */
+const aboutWords = (t: ChaseTask) => [t.client, t.outside && `task for ${t.outside}`].filter((w): w is string => Boolean(w));
 const clientWords = (t: ChaseTask) => (aboutWords(t).length ? ` (${aboutWords(t).join(", ")})` : "");
 
 /** Text a Slack message may not hold as it is. */

@@ -1046,6 +1046,7 @@ select.f.tk-done { background: var(--good-soft); color: var(--good); }
 .tk-field .f { width: 100%; box-sizing: border-box; }
 .tk-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .tk-outside { color: var(--accent); background: var(--accent-soft); border-color: transparent; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tk-outside-note { margin: 0; padding: 8px 12px; border-radius: 8px; border-left: 3px solid var(--accent); background: var(--accent-soft); font-size: 13.5px; overflow-wrap: anywhere; }
 .tk-wide { grid-column: 1 / -1; }
 .tk-hint { font-size: 12.5px; }
 .tk-form-foot { display: flex; gap: 8px; justify-content: flex-end; }

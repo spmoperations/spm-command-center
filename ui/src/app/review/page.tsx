@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Seg } from "@/components/bits";
-import { assignable, ClientPicker, defaultNotify, given, LineChip, NotifyChoice, PersonPicker, SourceBox, ticketName, TicketForm, type Assignable } from "@/components/Tickets";
+import { assignable, ClientPicker, defaultNotify, given, LineChip, NotifyChoice, OutsideNote, PersonPicker, SourceBox, ticketName, TicketForm, type Assignable } from "@/components/Tickets";
 import { conversationPage, REJECT_REASONS, REVIEW_FROM, TASK_LINE_NAME, TASK_LINES, type RejectReason } from "@/core/config";
 import { isOverdue, parseDay, stamp } from "@/core/dates";
 import { raisedIn, REVIEW_WHEN_NAME, reviewWaiting, type ReviewWhen } from "@/core/review";
@@ -79,9 +79,10 @@ function ReviewCard({ g, app, people, picked, onPick, clients }: { g: ReviewItem
       </div>
       <NotifyChoice people={people} assignee={card.assignee} value={card.notify ?? []} onChange={(notify) => set({ notify })} />
       {card.outside && (
-        <p className="rv-for">
-          <strong>{card.outside}</strong> is not on the team, so {people.find((p) => p.id === card.assignee)?.name ?? "whoever you give it to"} has the task and follows up with them. If they are on the team, pick them above.
-        </p>
+        <OutsideNote name={card.outside} holder={people.find((p) => p.id === card.assignee)?.name ?? "Whoever you give it to"}>
+          {" "}
+          If they are on the team, pick them above.
+        </OutsideNote>
       )}
       {g.forName && !card.outside && !people.some((p) => p.id === card.assignee) && (
         <p className="rv-for">

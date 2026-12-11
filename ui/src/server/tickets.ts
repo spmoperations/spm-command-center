@@ -309,7 +309,31 @@ interface SuggestionRow extends SourceParts {
   chat_line: TaskLine | null;
 }
 
-const firstName = (name: string) => norm(name).split(" ")[0] ?? "";
+/** A name's words, as plain letters: "Žana Čović" is "zana", "covic". */
+const nameWords = (name: string) => norm(name.normalize("NFD").replace(/\p{M}/gu, "")).split(" ").filter(Boolean);
+const firstName = (name: string) => nameWords(name)[0] ?? "";
+
+/** How many letters have to change, be added or go for `a` to read as `b`. */
+function lettersApart(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, k) => k);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/**
+ * Whether two names that start alike can be one person: true unless both have a last name and
+ * the two are different. A call's notes spell last names their own way, so a letter or two apart
+ * (Meijer, Meyer), or one cut short (Ramos, R.), still counts as the same.
+ */
+function canBeOnePerson(a: string, b: string): boolean {
+  const [x, y] = [nameWords(a).slice(1), nameWords(b).slice(1)];
+  if (!x.length || !y.length) return true;
+  return x.some((p) => y.some((q) => p.startsWith(q) || q.startsWith(p) || lettersApart(p, q) <= Math.min(2, Math.floor(Math.max(p.length, q.length) / 3))));
+}
 
 /** The checks write why a suggestion was found to whoever's inbox it is ("your reply"). For anyone else, and on a ticket the team shares, it names them. */
 export const whyFor = (why: string, from: string) => why.replace(/\byour (reply|action item)\b/g, `${from}'s $1`);
@@ -327,12 +351,12 @@ export const withoutRecordings = (text: string) =>
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
-/** The person a name is, on the team: the whole name first, then the first name if only one person has it. */
+/** The person a name is, on the team: the whole name first, then the first name if only one person has it and their last names do not say they are two people. */
 export function personNamed(people: TeamPerson[], name: string | null | undefined): TeamPerson | null {
   if (!name) return null;
   const whole = people.find((p) => norm(p.name) === norm(name));
   if (whole) return whole;
-  const first = people.filter((p) => firstName(p.name) && firstName(p.name) === firstName(name));
+  const first = people.filter((p) => firstName(p.name) && firstName(p.name) === firstName(name) && canBeOnePerson(p.name, name));
   return first.length === 1 ? first[0] : null;
 }
 

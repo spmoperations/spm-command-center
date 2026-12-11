@@ -330,7 +330,7 @@ const GUIDES: Record<string, Guide> = {
             <li>Show everyone&apos;s tasks, yours, or one person&apos;s, and one client&apos;s.</li>
             <li>Click a task to change anything about it, read the line it came from with a link to the original, see the messages sent about it, and its history.</li>
             <li>
-              A task for someone outside the team: give it to whoever follows up, and type the other person&apos;s name under <em>For someone outside the team</em>. It shows on the task and in reminders.
+              A task for someone outside the team: give it to whoever follows up, and type the other person&apos;s name under <em>For someone outside the team</em>. The task then says &quot;Task for&quot; them, above its description, on Slack and in reminders.
             </li>
             <li>
               <strong>+ New task</strong> adds one by hand, for anyone, with a client and a due date.

@@ -31,8 +31,8 @@ describe("chasing open tasks", () => {
 
   it("names who a task is for outside the team, next to its client", () => {
     const leads = { ...task("SPM-1", "List the leads to call back", "2026-12-09", "Northside"), outside: "Rene Park" };
-    expect(reminderMessage("<@U1>", [leads, { ...leads, client: "" }], TODAY)).toContain("List the leads to call back> (Northside, for Rene Park), due Wed, Dec 9\n2. <https://cc.example/tasks?task=SPM-1|List the leads to call back> (for Rene Park), due");
-    expect(digestMessages([{ name: "Maya", slackId: "U1", tasks: [leads] }], TODAY).thread[0].text).toContain("Northside · for Rene Park · due Wed, Dec 9");
+    expect(reminderMessage("<@U1>", [leads, { ...leads, client: "" }], TODAY)).toContain("List the leads to call back> (Northside, task for Rene Park), due Wed, Dec 9\n2. <https://cc.example/tasks?task=SPM-1|List the leads to call back> (task for Rene Park), due");
+    expect(digestMessages([{ name: "Maya", slackId: "U1", tasks: [leads] }], TODAY).thread[0].text).toContain("Northside · task for Rene Park · due Wed, Dec 9");
   });
 
   it("writes the digest: the day and everyone's counts in the channel, and a part per person for the thread", () => {

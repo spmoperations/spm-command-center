@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { Seg } from "@/components/bits";
 import { Popup } from "@/components/Popup";
 import { ThemeToggle } from "@/components/Shell";
-import { LineChip, OutsideChip, StatusPill } from "@/components/Tickets";
+import { LineChip, OutsideChip, OutsideNote, StatusPill } from "@/components/Tickets";
 import { PRIORITIES, PRIORITY_NAME, TASK_LINE_NAME, TASK_LINES, TICKET_STATUS_NAME, TICKET_STATUSES } from "@/core/config";
 import { addDays, dueLabel, isOverdue, isoDay, parseDay, soonestDue } from "@/core/dates";
 import type { EodInput, EodReport, MyTask, MyTasksAnswer, Priority, SentTask, TaskLine, TicketStatus } from "@/core/types";
@@ -194,12 +194,6 @@ function Detail({ t, today, onClose, onStatus }: { t: MyTask; today: string; onC
               <dd>{t.client}</dd>
             </div>
           )}
-          {t.outside && (
-            <div>
-              <dt>For</dt>
-              <dd>{t.outside}, outside the team: follow up with them</dd>
-            </div>
-          )}
           {t.from && (
             <div>
               <dt>From</dt>
@@ -213,6 +207,7 @@ function Detail({ t, today, onClose, onStatus }: { t: MyTask; today: string; onC
             </div>
           )}
         </dl>
+        {t.outside && <OutsideNote name={t.outside} />}
         {t.description ? <p className="my-desc">{t.description}</p> : <p className="my-desc muted">No description.</p>}
         <div className="tk-form-foot">
           <button className="btn" onClick={onClose}>
